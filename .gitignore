@@ -1,0 +1,19 @@
+# Local credentials and runtime data
+.env
+.env.*
+!.env.example
+.local/
+**/.local/
+**/target/
+**/node_modules/
+**/dist/
+**/coverage/
+.idea/
+.vscode/
+*.log
+.DS_Store
+**/test-results/
+**/playwright-report/
+
+# Isolated Maven verification/dev outputs avoid IDE target races.
+**/.build-*/
