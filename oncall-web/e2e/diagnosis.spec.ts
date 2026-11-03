@@ -1,0 +1,363 @@
+import { test, expect, type Page } from '@playwright/test'
+const incident = {
+  incidentId: 'diag-incident',
+  title: '订单连接池异常',
+  severity: 'SEV2',
+  status: 'OPEN',
+  service: 'order-service',
+  environment: 'dev',
+  cluster: 'local',
+  namespace: null,
+  alertCount: 5,
+  version: 7,
+  assigneeId: null,
+  firstOccurredAt: '2026-10-31T01:00:00Z',
+  lastObservedAt: '2026-10-31T01:15:00Z',
+}
+const snapshot = { incident, alerts: [], totalAlerts: 5, includedAlerts: 5, truncated: false }
+const report = {
+  summary: '订单服务发生连接池等待，需要人工核查',
+  possibleCauses: [
+    {
+      title: '连接池资源不足',
+      confidence: 'MEDIUM',
+      reason: '尚未确认，需要实时证据。',
+      evidenceIds: ['chunk-1'],
+    },
+  ],
+  troubleshootingSteps: [
+    {
+      order: 1,
+      action: '人工检查活跃连接数',
+      expectedObservation: '确认是否接近上限',
+      riskLevel: 'LOW',
+    },
+  ],
+  knowledgeSources: [
+    {
+      documentId: 'doc-1',
+      versionId: 'version-1',
+      chunkId: 'chunk-1',
+      title: '连接池排查手册',
+      startLine: 2,
+      endLine: 6,
+    },
+  ],
+  limitations: ['未查询实时指标'],
+}
+function session(status = 'QUEUED') {
+  return {
+    sessionId: 'session-1',
+    incidentId: incident.incidentId,
+    status,
+    stage: status,
+    requestedBy: 'admin',
+    createdAt: '2026-10-31T01:16:00Z',
+    completedAt: null,
+    errorCode: null,
+    retryOf: null,
+    attempt: 1,
+    model: 'qwen3:1.7b',
+    provider: 'LOCAL',
+    promptVersion: 'diagnosis-v1',
+    snapshot,
+    evidence: [],
+    report: status === 'COMPLETED' ? report : null,
+    feedback: null as string | null,
+    evidenceCurrent: true,
+  }
+}
+async function open(page: Page) {
+  await page.goto('/')
+  await page.getByLabel('用户名', { exact: true }).fill('admin')
+  await page.getByLabel('密码', { exact: true }).fill('pass')
+  await page.getByRole('button', { name: '登录工作台' }).click()
+  await page.getByRole('button', { name: incident.title, exact: true }).click()
+  await page.getByRole('button', { name: 'AI 诊断', exact: true }).click()
+}
+test('手动触发与SSE恢复进度，刷新保留历史并保存反馈', async ({ page }) => {
+  let current = session(),
+    created = false,
+    postCount = 0,
+    streams = 0
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request(),
+      url = new URL(req.url()),
+      path = url.pathname
+    let data: unknown
+    expect(req.headers().authorization).toBe('Basic YWRtaW46cGFzcw==')
+    if (path.endsWith('/diagnosis-preview')) data = snapshot
+    else if (path.endsWith('/diagnosis-model'))
+      return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+    else if (path.endsWith('/events')) {
+      streams++
+      expect(req.method()).toBe('GET')
+      if (streams === 1) current = { ...current, status: 'GENERATING' }
+      else {
+        expect(url.searchParams.get('after')).toBe('2')
+        expect(req.headers()['last-event-id']).toBe('2')
+        current = session('COMPLETED')
+      }
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: `id: ${streams + 1}\nevent: progress\ndata: ${JSON.stringify({ sequence: streams + 1, status: current.status, stage: current.status, occurredAt: 'now' })}\n\n`,
+      })
+    } else if (path.endsWith('/feedback')) {
+      expect(req.postDataJSON()).toEqual({ value: 'HELPFUL' })
+      current = { ...current, feedback: 'HELPFUL' }
+      data = current
+    } else if (path.endsWith('/diagnoses') && req.method() === 'POST') {
+      postCount++
+      created = true
+      expect(req.postDataJSON()).toEqual({ expectedVersion: 7 })
+      expect(req.headers()['idempotency-key']).toBeTruthy()
+      data = current
+    } else if (path.endsWith('/diagnoses')) data = created ? [current] : []
+    else if (path.endsWith('/diagnoses/session-1')) data = current
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/' + incident.incidentId)) data = incident
+    else data = { items: [incident], total: 1, page: 1, size: 20 }
+    await route.fulfill({ json: { code: 'OK', data } })
+  })
+  await open(page)
+  await expect(page.getByText('将使用 5 条告警', { exact: false })).toBeVisible()
+  expect(postCount).toBe(0)
+  await page.getByRole('button', { name: '开始诊断', exact: true }).click()
+  await expect(page.getByText(report.summary, { exact: true })).toBeVisible()
+  expect(streams).toBeGreaterThanOrEqual(2)
+  expect(postCount).toBe(1)
+  await expect(page.getByText('可能原因 · 尚未确认', { exact: true })).toBeVisible()
+  await expect(page.getByText('连接池排查手册', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '有帮助', exact: true }).click()
+  await expect(page.getByRole('button', { name: '有帮助', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.screenshot({ path: 'test-results/diagnosis-report.png', fullPage: true })
+  await page.reload()
+  await open(page)
+  await expect(page.getByText(report.summary, { exact: true })).toBeVisible()
+  expect(postCount).toBe(1)
+})
+test('网络失败重试保留幂等键，报告标记只按纯文本呈现', async ({ page }) => {
+  const keys: string[] = []
+  const safeReport = { ...report, summary: '<img src=x onerror="window.diagnosisExecuted=true">' }
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request(),
+      path = new URL(req.url()).pathname
+    let data: unknown
+    if (path.endsWith('/diagnosis-model'))
+      return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+    if (path.endsWith('/diagnosis-preview')) data = snapshot
+    else if (path.endsWith('/diagnoses') && req.method() === 'POST') {
+      keys.push(req.headers()['idempotency-key'] ?? '')
+      if (keys.length === 1) return route.abort('failed')
+      data = { ...session('COMPLETED'), report: safeReport }
+    } else if (path.endsWith('/diagnoses')) data = []
+    else if (path.endsWith('/diagnoses/session-1'))
+      data = { ...session('COMPLETED'), report: safeReport }
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/' + incident.incidentId)) data = incident
+    else data = { items: [incident], total: 1, page: 1, size: 20 }
+    await route.fulfill({ json: { code: 'OK', data } })
+  })
+  await open(page)
+  await page.getByRole('button', { name: '开始诊断', exact: true }).click()
+  await expect(page.getByRole('button', { name: '重试提交', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: '重试提交', exact: true }).click()
+  await expect(page.getByText(safeReport.summary, { exact: true })).toBeVisible()
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toBe(keys[1])
+  expect(await page.evaluate(() => Reflect.get(window, 'diagnosisExecuted'))).toBeUndefined()
+  await expect(page.getByRole('button', { name: '检测模型连接' })).toHaveCount(0)
+})
+
+test('版本冲突刷新上下文，失败重试创建新任务且可取消', async ({ page }) => {
+  const old = { ...session('FAILED'), errorCode: 'LLM_UNAVAILABLE' }
+  let current = old,
+    attempts = 0,
+    version = 7,
+    created = false
+  const keys: string[] = []
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request(),
+      path = new URL(req.url()).pathname
+    let data: unknown
+    if (path.endsWith('/diagnosis-model'))
+      return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+    if (path.endsWith('/diagnosis-preview'))
+      data = { ...snapshot, incident: { ...incident, version } }
+    else if (path.endsWith('/diagnoses') && req.method() === 'POST') {
+      attempts++
+      keys.push(req.headers()['idempotency-key'] ?? '')
+      if (attempts === 1) {
+        version = 8
+        return route.fulfill({
+          status: 409,
+          json: { code: 'INCIDENT_VERSION_CONFLICT', message: '事件已更新' },
+        })
+      }
+      expect(req.postDataJSON()).toEqual({ expectedVersion: 8, retryOf: 'session-1' })
+      created = true
+      current = {
+        ...session(),
+        sessionId: 'session-2',
+        retryOf: 'session-1',
+        attempt: 2,
+        errorCode: null,
+      }
+      data = current
+    } else if (path.endsWith('/cancel')) {
+      current = { ...current, status: 'CANCELLED' }
+      data = current
+    } else if (path.endsWith('/events'))
+      return route.fulfill({ contentType: 'text/event-stream', body: ': heartbeat\n\n' })
+    else if (path.endsWith('/diagnoses')) data = created ? [current, old] : [old]
+    else if (path.endsWith('/diagnoses/session-1')) data = old
+    else if (path.endsWith('/diagnoses/session-2')) data = current
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/' + incident.incidentId)) data = incident
+    else data = { items: [incident], total: 1, page: 1, size: 20 }
+    await route.fulfill({ json: { code: 'OK', data } })
+  })
+  await open(page)
+  await expect(page.getByText('LLM_UNAVAILABLE', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: '重新诊断', exact: true }).click()
+  await expect(
+    page.getByText('事件或诊断状态已变化，已刷新上下文。请核对后重新操作。'),
+  ).toBeVisible()
+  await expect(page.getByText('Incident 版本 8', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: '重新诊断', exact: true }).click()
+  await expect(page.getByRole('button', { name: '取消诊断', exact: true })).toBeVisible()
+  expect(keys[0]).not.toBe(keys[1])
+  await page.getByRole('button', { name: '取消诊断', exact: true }).click()
+  await expect(page.getByRole('button', { name: '取消诊断', exact: true })).toHaveCount(0)
+  await expect(page.locator('.diagnosis-state strong')).toHaveText('已取消')
+})
+
+test('知识撤回隐藏报告，移动端诊断不产生横向溢出', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const revoked = {
+    ...session('PARTIAL'),
+    report: null,
+    evidenceCurrent: false,
+    errorCode: 'DIAGNOSIS_EVIDENCE_REVOKED',
+  }
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    let data: unknown
+    if (path.endsWith('/diagnosis-model'))
+      return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+    if (path.endsWith('/diagnosis-preview')) data = snapshot
+    else if (path.endsWith('/diagnoses')) data = [revoked]
+    else if (path.endsWith('/diagnoses/session-1')) data = revoked
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/' + incident.incidentId)) data = incident
+    else data = { items: [incident], total: 1, page: 1, size: 20 }
+    await route.fulfill({ json: { code: 'OK', data } })
+  })
+  await open(page)
+  await expect(
+    page.getByText('本次诊断输入证据已撤回、过期或不再有权访问，原报告已停止展示，请重新诊断。'),
+  ).toBeVisible()
+  await expect(page.getByText(report.summary, { exact: true })).toHaveCount(0)
+  expect(
+    await page.locator('.diagnosis-panel').evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true)
+  await page.screenshot({ path: 'test-results/diagnosis-mobile.png', fullPage: true })
+})
+
+for (const deniedStatus of [403, 404, 401]) {
+  test(`权限失效 ${deniedStatus} 后刷新清除历史报告和上下文`, async ({ page }) => {
+    let denied = false
+    const current = session('COMPLETED')
+    await page.route('**/api/v1/**', async (route) => {
+      const path = new URL(route.request().url()).pathname
+      let data: unknown
+      if (path.endsWith('/diagnosis-model'))
+        return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+      if (
+        denied &&
+        (path.endsWith('/diagnoses') ||
+          path.endsWith('/diagnosis-preview') ||
+          path.includes('/diagnoses/'))
+      )
+        return route.fulfill({
+          status: deniedStatus,
+          json: { code: 'ACCESS_REVOKED', message: '诊断访问权限已失效' },
+        })
+      if (path.endsWith('/diagnosis-preview')) data = snapshot
+      else if (path.endsWith('/diagnoses')) data = [current]
+      else if (path.endsWith('/diagnoses/session-1')) data = current
+      else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+      else if (path.endsWith('/' + incident.incidentId)) data = incident
+      else data = { items: [incident], total: 1, page: 1, size: 20 }
+      await route.fulfill({ json: { code: 'OK', data } })
+    })
+    await open(page)
+    await expect(page.getByText(report.summary, { exact: true })).toBeVisible()
+    denied = true
+    await page.getByRole('button', { name: '刷新诊断', exact: true }).click()
+    await expect(page.getByText(report.summary, { exact: true })).toHaveCount(0)
+    await expect(page.getByText('诊断前上下文', { exact: true })).toHaveCount(0)
+    await expect(page.getByLabel('历史诊断记录', { exact: true })).toHaveCount(0)
+    if (deniedStatus === 401)
+      await expect(page.getByRole('button', { name: '登录工作台' })).toBeVisible()
+    else await expect(page.getByText('诊断访问权限已失效', { exact: true })).toBeVisible()
+  })
+}
+
+test('选择历史先隐藏缓存，慢响应不能覆盖后来选定的报告', async ({ page }) => {
+  const newest = {
+    ...session('COMPLETED'),
+    sessionId: 'new-session',
+    createdAt: '2026-10-31T01:20:00Z',
+    report: { ...report, summary: '最新报告' },
+  }
+  const older = {
+    ...session('COMPLETED'),
+    sessionId: 'old-session',
+    report: { ...report, summary: '旧诊断敏感内容' },
+  }
+  let release: (() => void) | undefined,
+    denyOld = false
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    let data: unknown
+    if (path.endsWith('/diagnosis-model'))
+      return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+    if (path.endsWith('/diagnosis-preview')) data = snapshot
+    else if (path.endsWith('/diagnoses')) data = [newest, older]
+    else if (path.endsWith('/diagnoses/new-session')) data = newest
+    else if (path.endsWith('/diagnoses/old-session')) {
+      if (denyOld)
+        return route.fulfill({
+          status: 403,
+          json: { code: 'FORBIDDEN', message: '旧诊断已无权访问' },
+        })
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      data = older
+    } else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/' + incident.incidentId)) data = incident
+    else data = { items: [incident], total: 1, page: 1, size: 20 }
+    await route.fulfill({ json: { code: 'OK', data } })
+  })
+  await open(page)
+  await expect(page.getByText('最新报告', { exact: true })).toBeVisible()
+  await page.getByLabel('历史诊断记录', { exact: true }).selectOption('old-session')
+  await expect(page.getByText('正在重新校验本次诊断的访问权限…')).toBeVisible()
+  await expect(page.getByText('旧诊断敏感内容', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('最新报告', { exact: true })).toHaveCount(0)
+  await page.getByLabel('历史诊断记录', { exact: true }).selectOption('new-session')
+  await expect(page.getByText('最新报告', { exact: true })).toBeVisible()
+  await expect.poll(() => typeof release).toBe('function')
+  release!()
+  await expect(page.getByText('旧诊断敏感内容', { exact: true })).toHaveCount(0)
+  denyOld = true
+  await page.getByLabel('历史诊断记录', { exact: true }).selectOption('old-session')
+  await expect(page.getByText('旧诊断已无权访问', { exact: true })).toBeVisible()
+  await expect(page.getByText('最新报告', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('历史诊断记录', { exact: true })).toHaveCount(0)
+})
