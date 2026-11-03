@@ -1,0 +1,33 @@
+{
+  "validatedAt": "2026-10-31T01:44:12.091Z",
+  "backend": {
+    "tests": 215,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "lineCoverage": {
+      "missed": 305,
+      "covered": 2848,
+      "percent": 90.33
+    },
+    "includesRealMysql": true,
+    "includesRealLocalModels": true
+  },
+  "frontend": {
+    "unitTests": 31,
+    "browserTests": 15,
+    "lint": true,
+    "typecheck": true,
+    "build": true,
+    "coverageScope": [
+      "src/api.ts",
+      "src/diagnosis.ts"
+    ],
+    "lineCoveragePercent": 98.36,
+    "branchCoveragePercent": 95.19
+  },
+  "securityReview": "PASS_AFTER_CACHED_REPORT_AUTHORIZATION_FIX",
+  "realDiagnosisEvidence": "diagnosis-real-smoke.json",
+  "realDatabaseEvidence": "diagnosis-database.json",
+  "productionQualityOrCapacityClaimed": false
+}

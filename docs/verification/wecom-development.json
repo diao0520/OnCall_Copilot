@@ -1,0 +1,39 @@
+{
+  "providerAccepted": true,
+  "rawWebhookStoredInReport": false,
+  "receiptTestId": "8a579534-8364-4772-b0fd-4aaa212ffe1a",
+  "historicalPendingBefore": 10,
+  "keyStoredOnlyInIgnoredEnv": true,
+  "historicalPendingAfter": 10,
+  "formalNotificationsEnabled": false,
+  "testSuites": [
+    {
+      "name": "io.oncall.alert.notification.NotificationFlowTest",
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "name": "io.oncall.alert.notification.WeComProbeTest",
+      "tests": 10,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "name": "io.oncall.alert.notification.WeComSenderTest",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "humanGroupReceiptConfirmed": true,
+  "wrapperReportValidatedBeforeProcess": true,
+  "validatedAt": "2026-10-31T03:25:16.4790606Z",
+  "realSendCount": 1,
+  "wrapperInvalidOutputRecorded": true,
+  "automaticRetry": false,
+  "humanConfirmationRecordedAt": "2026-10-31T03:39:20.469Z"
+}

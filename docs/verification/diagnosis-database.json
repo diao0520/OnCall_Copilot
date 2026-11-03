@@ -1,0 +1,13 @@
+{
+  "validatedAt": "2026-10-31T01:39:29.905Z",
+  "tables": 30,
+  "columns": 227,
+  "foreignKeys": 20,
+  "missingTableComments": 0,
+  "missingColumnComments": 0,
+  "allInnoDb": true,
+  "flywayVersions": [
+    "12",
+    "13"
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "validatedAt": "2026-10-31T04:30:20.598Z",
+  "backend": {
+    "tests": 293,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "lineCoverage": {
+      "missed": 477,
+      "covered": 4027,
+      "percent": 89.41
+    }
+  },
+  "frontend": {
+    "unitTests": 42,
+    "browserTests": 17
+  },
+  "realSelfEvidenceTypes": [
+    "DEPLOYMENT_INFO",
+    "HEALTH_RESULT",
+    "KB_REFERENCE",
+    "METRIC_OBSERVATION"
+  ],
+  "realPrometheus": false,
+  "realSkyWalking": false,
+  "realLoki": false,
+  "realLlm": true,
+  "realBrowser": true,
+  "productionMessagesSent": 0,
+  "realTestCleanupComplete": true,
+  "securityFixes": [
+    "ALL_MODEL_INPUT_EVIDENCE_RECHECK",
+    "RUNNING_CALL_TERMINATED_ON_SESSION_FAILURE",
+    "TOOLS_OFF_LEGACY_REPORT_CONTRACT"
+  ],
+  "unimplemented": [
+    "ADAPTIVE_TOOL_SELECTION_GRAPH",
+    "HITL_APPROVAL",
+    "REMOTE_PRODUCTION_DATA_SOURCE_CONNECTIVITY"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "validatedAt": "2026-10-31T02:00:02.617Z",
+  "unitTests": 16,
+  "runnerFailureTests": 1,
+  "failures": 0,
+  "realEvaluationCases": 8,
+  "realModelRequests": 4,
+  "zeroCallAbstentionCases": 4,
+  "baselineRunId": "ed6308d31dca46cabd21d9bc421b5ee8",
+  "hardChecksPassed": 8,
+  "heuristicConceptGroupsMatched": 8,
+  "heuristicConceptGroupsTotal": 8,
+  "humanSemanticReview": "PENDING",
+  "diagnosticAccuracy": null,
+  "cleanupComplete": true,
+  "productionJavaChanged": false
+}

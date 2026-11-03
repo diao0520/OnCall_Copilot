@@ -1,0 +1,13 @@
+version	script	success
+8	V8__knowledge_foundation.sql	1
+9	V9__clarify_markdown_section_comment.sql	1
+ENGINE	table_count
+InnoDB	22
+uncommented_tables
+0
+uncommented_columns
+0
+project_column_count
+154
+foreign_key_count
+12

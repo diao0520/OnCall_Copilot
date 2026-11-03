@@ -1,0 +1,12 @@
+{
+  "testId": "8a579534-8364-4772-b0fd-4aaa212ffe1a",
+  "checkedAt": "2026-10-31T03:22:11.838042200Z",
+  "mode": "SEND_ONCE",
+  "status": "SENT",
+  "code": "OK",
+  "attempted": true,
+  "delivered": true,
+  "usesProjectWeComSender": true,
+  "formalQueueStarted": false,
+  "automaticRetry": false
+}
