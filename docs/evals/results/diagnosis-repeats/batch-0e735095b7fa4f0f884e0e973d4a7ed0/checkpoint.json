@@ -1,0 +1,30 @@
+{
+  "batchId": "batch-0e735095b7fa4f0f884e0e973d4a7ed0",
+  "expectedTrials": 3,
+  "attempts": [
+    {
+      "trial": 1,
+      "exitCode": 0,
+      "spawnError": null,
+      "readError": null,
+      "report": "docs/evals/results/diagnosis-repeats/batch-0e735095b7fa4f0f884e0e973d4a7ed0/trial-1/diagnosis-eval-latest.json",
+      "runId": "d450fa42cc03422fba0308c247b50947"
+    },
+    {
+      "trial": 2,
+      "exitCode": 2,
+      "spawnError": null,
+      "readError": null,
+      "report": "docs/evals/results/diagnosis-repeats/batch-0e735095b7fa4f0f884e0e973d4a7ed0/trial-2/diagnosis-eval-latest.json",
+      "runId": "25269820e67a4207a4d0c59044e3810b"
+    },
+    {
+      "trial": 3,
+      "exitCode": 0,
+      "spawnError": null,
+      "readError": null,
+      "report": "docs/evals/results/diagnosis-repeats/batch-0e735095b7fa4f0f884e0e973d4a7ed0/trial-3/diagnosis-eval-latest.json",
+      "runId": "ef14c59d962a4bbeb414b568c11796ce"
+    }
+  ]
+}
