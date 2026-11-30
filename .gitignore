@@ -17,3 +17,7 @@
 
 # Isolated Maven verification/dev outputs avoid IDE target races.
 **/.build-*/
+
+# Capacity-test raw archives are large (311 MB total) and regenerable from
+# the recorded command lines in docs/verification/*.md. Keep them local.
+docs/verification/**/*-raw.zip
