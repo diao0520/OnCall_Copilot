@@ -10,6 +10,12 @@
     ],
     "skipLibCheck": true,
     "moduleResolution": "Bundler",
+    "baseUrl": ".",
+    "paths": {
+      "@/*": [
+        "src/*"
+      ]
+    },
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
@@ -18,7 +24,8 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "types": [
-      "vite/client"
+      "vite/client",
+      "element-plus/global"
     ]
   },
   "include": [

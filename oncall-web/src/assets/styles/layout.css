@@ -1,0 +1,232 @@
+/* 若依式骨架：可折叠侧边栏 + 顶栏 + 多标签页 + 内容区。
+   配色与字体沿用本项目既有变量，不套用若依默认主题。 */
+
+.app-wrapper {
+  min-height: 100vh;
+  display: flex;
+  background: #f5f7fb;
+}
+
+/* ---------- 侧边栏 ---------- */
+.app-wrapper .sidebar {
+  width: 226px;
+  transition: width 0.24s ease;
+}
+.app-wrapper .sidebar.is-collapsed {
+  width: 64px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.sidebar.is-collapsed .brand strong,
+.sidebar.is-collapsed .workspace-switch,
+.sidebar.is-collapsed .nav-label,
+.sidebar.is-collapsed .sidebar-bottom,
+.sidebar.is-collapsed .nav-count {
+  display: none;
+}
+.sidebar.is-collapsed .brand {
+  justify-content: center;
+}
+.sidebar.is-collapsed .nav-item {
+  justify-content: center;
+  font-size: 0;
+  padding: 12px 8px;
+  gap: 0;
+}
+.sidebar.is-collapsed .nav-icon {
+  font-size: 19px;
+}
+
+/* ---------- 主区域 ---------- */
+.main-container {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  margin-left: 226px;
+  transition: margin-left 0.24s ease;
+}
+.app-wrapper.is-collapsed .main-container {
+  margin-left: 64px;
+}
+
+/* ---------- 顶栏 ---------- */
+.main-container .topbar {
+  height: 50px;
+  padding: 0 18px;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #fff;
+  border-bottom: 1px solid #e9edf4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.hamburger {
+  border: 0;
+  background: transparent;
+  color: #5c6b82;
+  font-size: 16px;
+  line-height: 1;
+  padding: 6px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+.hamburger:hover {
+  background: #f2f5fa;
+  color: #2d3b54;
+}
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #8c97a8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.breadcrumb strong {
+  font-weight: 500;
+  color: #46556d;
+}
+.breadcrumb i {
+  font-style: normal;
+  color: #c2cad6;
+}
+
+/* ---------- 多标签页 ---------- */
+.tags-view {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  background: #fff;
+  border-bottom: 1px solid #e9edf4;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tags-view::-webkit-scrollbar {
+  display: none;
+}
+.tags-view__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid #dfe5ef;
+  border-radius: 3px;
+  background: #fff;
+  color: #6b7789;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tags-view__item.is-active {
+  background: #eef3ff;
+  border-color: #c3d5fb;
+  color: #315cc9;
+}
+.tags-view__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c3ccd9;
+}
+.tags-view__item.is-active .tags-view__dot {
+  background: #5c91f8;
+}
+.tags-view__close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 0 1px;
+  border-radius: 50%;
+  opacity: 0.6;
+}
+.tags-view__close:hover {
+  opacity: 1;
+  background: #dfe7f6;
+}
+
+/* ---------- 内容区 ---------- */
+.app-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 1200px) {
+  .app-wrapper .sidebar {
+    width: 196px;
+  }
+  .main-container {
+    margin-left: 196px;
+  }
+  .app-wrapper.is-collapsed .main-container {
+    margin-left: 64px;
+  }
+}
+@media (max-width: 900px) {
+  .app-wrapper .sidebar {
+    width: 64px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .main-container {
+    margin-left: 64px;
+  }
+  .sidebar .brand strong,
+  .sidebar .workspace-switch,
+  .sidebar .nav-label,
+  .sidebar .sidebar-bottom,
+  .sidebar .nav-count {
+    display: none;
+  }
+  .sidebar .brand {
+    justify-content: center;
+  }
+  .sidebar .nav-item {
+    justify-content: center;
+    font-size: 0;
+    padding: 12px 8px;
+    gap: 0;
+  }
+  .sidebar .nav-icon {
+    font-size: 19px;
+  }
+}
+@media (max-width: 600px) {
+  .app-wrapper .sidebar {
+    display: none;
+  }
+  .main-container,
+  .app-wrapper.is-collapsed .main-container {
+    margin-left: 0;
+  }
+  .main-container .topbar {
+    height: 48px;
+    padding: 0 12px;
+  }
+  .breadcrumb {
+    font-size: 11px;
+  }
+  .tags-view {
+    padding: 0 10px;
+  }
+}

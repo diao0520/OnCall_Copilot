@@ -1,3 +1,4 @@
+import { mockSession } from './auth'
 import { test, expect, type Page } from '@playwright/test'
 const incident = {
   incidentId: 'tools-incident',
@@ -86,6 +87,7 @@ const call = {
   current: true,
 }
 async function open(page: Page) {
+  await mockSession(page)
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).fill('admin')
   await page.getByLabel('密码', { exact: true }).fill('pass')
@@ -98,7 +100,7 @@ test('工具来源明确标注，失败不冒充成功，403清空工具与诊�
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname
-    expect(req.headers().authorization).toBe('Basic YWRtaW46cGFzcw==')
+    expect(req.headers().authorization).toBe('Bearer browser-test-session')
     if (path.endsWith('/tool-targets') || path.endsWith('/diagnosis-model'))
       return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
     if (path.endsWith('/tool-calls'))
@@ -143,7 +145,19 @@ test('工具来源明确标注，失败不冒充成功，403清空工具与诊�
             },
       )
     let data: unknown
-    if (path.endsWith('/evidence')) data = []
+    if (path.endsWith('/evidence'))
+      data = [
+        {
+          evidenceId: 'expired-log',
+          sourceType: 'LOG_SAMPLE',
+          origin: 'REAL_REMOTE',
+          sensitivity: 'RESTRICTED',
+          expiryAt: '2026-01-01T00:00:00Z',
+          current: false,
+          summary: null,
+          observations: [],
+        },
+      ]
     else if (path.endsWith('/diagnosis-preview')) data = snapshot
     else if (path.endsWith('/diagnoses')) data = [session]
     else if (path.endsWith('/diagnoses/' + session.sessionId)) data = session
@@ -156,7 +170,7 @@ test('工具来源明确标注，失败不冒充成功，403清空工具与诊�
   const panel = page.getByRole('region', { name: '只读工具证据' })
   await expect(panel.getByText('当前堆内存快照', { exact: true })).toBeVisible()
   await expect(panel.getByText('真实本地数据', { exact: true })).toBeVisible()
-  await expect(panel.getByText('真实远程数据', { exact: true })).toHaveCount(0)
+  await expect(panel.getByText('真实远程数据', { exact: true })).toBeHidden()
   await expect(panel.getByText('无可用观测', { exact: true })).toBeVisible()
   await expect(panel.getByText('配置证据', { exact: true })).toBeVisible()
   await expect(panel.getByText('模拟数据', { exact: true })).toBeVisible()
@@ -170,6 +184,10 @@ test('工具来源明确标注，失败不冒充成功，403清空工具与诊�
   await expect(page.getByText(summary, { exact: true })).toBeVisible()
   await panel.getByText('当前堆内存快照', { exact: true }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: 'test-results/tool-evidence-desktop.png', fullPage: true })
+  await panel.getByText('统一证据记录（1）', { exact: true }).click()
+  await expect(panel.getByText('敏感证据 · 仅管理员')).toBeVisible()
+  await expect(panel.getByText(/有效至/)).toBeVisible()
+  await expect(panel.getByText('证据已失效或不再授权，内容已隐藏。')).toBeVisible()
   denied = true
   await panel.getByRole('button', { name: '刷新工具证据', exact: true }).click()
   await expect(page.getByText(summary, { exact: true })).toHaveCount(0)

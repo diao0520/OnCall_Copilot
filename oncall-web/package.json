@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
@@ -16,10 +17,19 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "vue": "3.5.44"
+    "@element-plus/icons-vue": "^2.3.2",
+    "@vueuse/core": "^15.1.0",
+    "echarts": "^6.1.0",
+    "element-plus": "^2.14.9",
+    "nprogress": "^0.2.0",
+    "pinia": "^4.1.0",
+    "vue": "3.5.44",
+    "vue-router": "^4.6.5"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",
+    "@types/node": "^22.20.7",
+    "@types/nprogress": "^0.2.3",
     "@vitejs/plugin-vue": "6.0.10",
     "@vitest/coverage-v8": "5.0.5",
     "eslint": "10.13.0",

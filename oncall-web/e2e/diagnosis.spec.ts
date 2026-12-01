@@ -1,4 +1,6 @@
+import { mockSession } from './auth'
 import { test, expect, type Page } from '@playwright/test'
+import { pickOptionAt } from './ui'
 const incident = {
   incidentId: 'diag-incident',
   title: '订单连接池异常',
@@ -68,6 +70,7 @@ function session(status = 'QUEUED') {
   }
 }
 async function open(page: Page) {
+  await mockSession(page)
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).fill('admin')
   await page.getByLabel('密码', { exact: true }).fill('pass')
@@ -85,7 +88,7 @@ test('手动触发与SSE恢复进度，刷新保留历史并保存反馈', async
       url = new URL(req.url()),
       path = url.pathname
     let data: unknown
-    expect(req.headers().authorization).toBe('Basic YWRtaW46cGFzcw==')
+    expect(req.headers().authorization).toBe('Bearer browser-test-session')
     if (path.endsWith('/diagnosis-preview')) data = snapshot
     else if (path.endsWith('/diagnosis-model'))
       return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
@@ -235,6 +238,83 @@ test('版本冲突刷新上下文，失败重试创建新任务且可取消', as
   await expect(page.locator('.diagnosis-state strong')).toHaveText('已取消')
 })
 
+test('FR-025 仅链接当前报告的工具证据和知识引文', async ({ page }) => {
+  const fact = {
+    evidenceId: 'evidence-1',
+    sourceType: 'METRIC_OBSERVATION',
+    origin: 'REAL_LOCAL',
+    service: 'order-service',
+    name: 'active_connections',
+    value: '42',
+    unit: 'connections',
+    queryStartAt: '2026-10-31T01:00:00Z',
+    queryEndAt: '2026-10-31T01:15:00Z',
+    observedAt: '2026-10-31T02:30:00Z',
+  }
+  const step = report.troubleshootingSteps[0]!
+  const current = {
+    ...session('PARTIAL'),
+    errorCode: 'DIAGNOSIS_EVIDENCE_INSUFFICIENT',
+    report: {
+      ...report,
+      confirmedFacts: [fact, { ...fact, evidenceId: 'other-evidence', name: 'idle_connections' }],
+      missingEvidence: ['缺少同窗口的连接池配置'],
+      possibleCauses: report.possibleCauses.map((cause) => ({
+        ...cause,
+        evidenceSupport: '活跃连接数支持继续排查',
+      })),
+      troubleshootingSteps: [
+        { ...step, knowledgeCitation: { chunkId: 'chunk-1', quote: '核对连接数和上限' } },
+        {
+          ...step,
+          order: 2,
+          knowledgeCitation: { chunkId: 'other-chunk', quote: '检查空闲连接数' },
+        },
+      ],
+      toolSources: [{ ...fact, toolCallId: 'call-1', summary: '连接数查询结果（当前快照）' }],
+    },
+  }
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    let data: unknown
+    if (path.endsWith('/diagnosis-model'))
+      return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+    if (path.endsWith('/diagnosis-preview')) data = snapshot
+    else if (path.endsWith('/diagnoses')) data = [current]
+    else if (path.endsWith('/diagnoses/session-1')) data = current
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/' + incident.incidentId)) data = incident
+    else data = { items: [incident], total: 1, page: 1, size: 20 }
+    await route.fulfill({ json: { code: 'OK', data } })
+  })
+  await open(page)
+  await expect(page.getByRole('heading', { name: '已确认事实' })).toBeVisible()
+  await expect(page.getByText('已有可参考的 Runbook，现有证据仍不足以确认根因。')).toBeVisible()
+  await expect(page.getByText('缺少同窗口的连接池配置')).toBeVisible()
+  await expect(page.getByText('活跃连接数支持继续排查')).toBeVisible()
+  await expect(page.getByText('检查空闲连接数', { exact: true })).toBeVisible()
+
+  await page.locator('summary').filter({ hasText: 'idle_connections' }).click()
+  await expect(page.getByText('证据 other-evidence', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '查看工具证据来源' })).toHaveCount(0)
+  const metric = page.locator('details').filter({ hasText: 'active_connections' })
+  await metric.locator('summary').click()
+  const queryTimes = metric.getByText('请求查询窗口').locator('time')
+  await expect(queryTimes.nth(0)).toHaveAttribute('datetime', fact.queryStartAt)
+  await expect(queryTimes.nth(1)).toHaveAttribute('datetime', fact.queryEndAt)
+  const observedTime = metric.getByText('实际观测时间').locator('time')
+  await expect(observedTime).toBeVisible()
+  await expect(observedTime).toHaveAttribute('datetime', fact.observedAt)
+  await page.getByRole('link', { name: '查看工具证据来源' }).click()
+  await expect(page.locator(':target')).toContainText('连接数查询结果（当前快照）')
+
+  await expect(page.getByText('核对连接数和上限', { exact: true })).toBeVisible()
+  const knowledgeLink = page.getByRole('link', { name: '查看知识来源' })
+  await expect(knowledgeLink).toHaveCount(1)
+  await knowledgeLink.click()
+  await expect(page.locator(':target')).toContainText('切片 chunk-1')
+})
+
 test('知识撤回隐藏报告，移动端诊断不产生横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const revoked = {
@@ -346,17 +426,17 @@ test('选择历史先隐藏缓存，慢响应不能覆盖后来选定的报告',
   })
   await open(page)
   await expect(page.getByText('最新报告', { exact: true })).toBeVisible()
-  await page.getByLabel('历史诊断记录', { exact: true }).selectOption('old-session')
+  await pickOptionAt(page, '历史诊断记录', 1)
   await expect(page.getByText('正在重新校验本次诊断的访问权限…')).toBeVisible()
   await expect(page.getByText('旧诊断敏感内容', { exact: true })).toHaveCount(0)
   await expect(page.getByText('最新报告', { exact: true })).toHaveCount(0)
-  await page.getByLabel('历史诊断记录', { exact: true }).selectOption('new-session')
+  await pickOptionAt(page, '历史诊断记录', 0)
   await expect(page.getByText('最新报告', { exact: true })).toBeVisible()
   await expect.poll(() => typeof release).toBe('function')
   release!()
   await expect(page.getByText('旧诊断敏感内容', { exact: true })).toHaveCount(0)
   denyOld = true
-  await page.getByLabel('历史诊断记录', { exact: true }).selectOption('old-session')
+  await pickOptionAt(page, '历史诊断记录', 1)
   await expect(page.getByText('旧诊断已无权访问', { exact: true })).toBeVisible()
   await expect(page.getByText('最新报告', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('历史诊断记录', { exact: true })).toHaveCount(0)

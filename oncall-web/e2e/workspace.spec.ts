@@ -1,3 +1,4 @@
+import { mockSession } from './auth'
 import { test, expect } from '@playwright/test'
 const incident = {
   incidentId: 'incident-browser-test',
@@ -20,7 +21,7 @@ test('login, inspect evidence, acknowledge with a reason and sign out', async ({
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
-    expect(request.headers()['authorization']).toBe('Basic YWRtaW46cGFzcw==')
+    expect(request.headers()['authorization']).toBe('Bearer browser-test-session')
     let data: unknown
     if (url.pathname.endsWith('/transitions')) {
       transition = request.postDataJSON()
@@ -51,6 +52,7 @@ test('login, inspect evidence, acknowledge with a reason and sign out', async ({
     else data = { items: [current], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })
   })
+  await mockSession(page)
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).fill('admin')
   await page.getByLabel('密码', { exact: true }).fill('pass')
@@ -80,6 +82,7 @@ test('an empty backend shows an honest empty state', async ({ page }) => {
   await page.route('**/api/v1/**', (route) =>
     route.fulfill({ json: { code: 'OK', data: { items: [], total: 0, page: 1, size: 20 } } }),
   )
+  await mockSession(page)
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).fill('admin')
   await page.getByLabel('密码', { exact: true }).fill('pass')
@@ -93,6 +96,7 @@ test('mobile workspace stays within the viewport', async ({ page }) => {
   await page.route('**/api/v1/**', (route) =>
     route.fulfill({ json: { code: 'OK', data: { items: [], total: 0, page: 1, size: 20 } } }),
   )
+  await mockSession(page)
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).fill('admin')
   await page.getByLabel('密码', { exact: true }).fill('pass')

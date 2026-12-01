@@ -1,4 +1,6 @@
+import { mockSession } from './auth'
 import { expect, test } from '@playwright/test'
+import { pickOption, selectBox, expectSelected } from './ui'
 const document = {
   docId: 'kb-test-document',
   title: '连接池排查手册',
@@ -38,6 +40,7 @@ const chunk = {
   textSha256: 'b'.repeat(64),
 }
 async function login(page: import('@playwright/test').Page, username = 'admin') {
+  await mockSession(page)
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).fill(username)
   await page.getByLabel('密码', { exact: true }).fill('test-password')
@@ -58,7 +61,12 @@ test('upload, inspect escaped chunks, publish with optimistic version and previe
     let data: unknown = { items: [], total: 0, page: 1, size: 20 }
     if (url.pathname === '/api/v1/knowledge/documents' && req.method() === 'POST') {
       expect(req.headers()['x-oncall-client']).toBe('web')
-      uploadBody = req.postDataJSON()
+      expect(req.headers()['content-type']).toContain('multipart/form-data; boundary=')
+      const form = await new Response(req.postDataBuffer(), {
+        headers: { 'Content-Type': req.headers()['content-type']! },
+      }).formData()
+      uploadBody = JSON.parse(await (form.get('metadata') as Blob).text())
+      expect(await (form.get('file') as File).text()).toBe(chunk.textContent)
       uploaded = true
       data = { docId: document.docId, versionId: 'version-1', taskId: 'task-1' }
     } else if (url.pathname.endsWith('/publish')) {
@@ -100,12 +108,12 @@ test('upload, inspect escaped chunks, publish with optimistic version and previe
     })
   })
   await login(page)
-  await page.getByRole('button', { name: '＋ 上传 Markdown', exact: true }).click()
+  await page.getByRole('button', { name: '＋ 上传知识文档', exact: true }).click()
   let dialog = page.getByRole('dialog')
   await dialog.getByLabel('文档标题').fill(document.title)
   await dialog.getByLabel('所属服务').fill('order-service')
   await dialog.getByLabel('组件', { exact: true }).fill('mysql')
-  await dialog.getByLabel('Markdown 文件').setInputFiles({
+  await dialog.getByLabel('知识文档文件').setInputFiles({
     name: 'pool.md',
     mimeType: 'text/markdown',
     buffer: Buffer.from(chunk.textContent),
@@ -120,7 +128,7 @@ test('upload, inspect escaped chunks, publish with optimistic version and previe
   expect(publishBody).toEqual({ versionId: 'version-1', expectedVersion: 0 })
   expect(uploadBody).toMatchObject({
     filename: 'pool.md',
-    content: chunk.textContent,
+    content: '',
     title: document.title,
     visibility: 'SCOPE',
   })
@@ -149,7 +157,7 @@ test('operator has read-only controls and mobile view has no overflow', async ({
     return route.fulfill({ json: { code: 'OK', data } })
   })
   await login(page, 'operator')
-  await expect(page.getByRole('button', { name: '＋ 上传 Markdown' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '＋ 上传知识文档' })).toHaveCount(0)
   await page.getByRole('button', { name: document.title, exact: true }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('button', { name: '审核并发布此版本' })).toHaveCount(0)
@@ -206,7 +214,7 @@ test('configured vectors have independent indexing state and hybrid fallback is 
     else if (path === '/api/v1/knowledge/search') {
       searchBody = req.postDataJSON()
       data = {
-        strategy: 'KEYWORD_V1',
+        strategy: 'BM25_V1',
         embeddingStatus: 'UNAVAILABLE',
         requestedStrategy: 'HYBRID',
         degraded: true,
@@ -234,14 +242,14 @@ test('configured vectors have independent indexing state and hybrid fallback is 
   await dialog.getByRole('button', { name: '建立向量索引', exact: true }).click()
   await expect(dialog.getByText('向量索引就绪', { exact: false })).toBeVisible()
   expect(indexBody).toEqual({ versionId: 'version-1', expectedVersion: 0 })
-  await expect(dialog.getByLabel('查看版本')).toContainText('切片完成')
+  await expect(selectBox(dialog, '查看版本')).toContainText('切片完成')
   await expect(dialog.getByText('待审核', { exact: false })).not.toHaveCount(0)
   await page.keyboard.press('Escape')
-  await page.getByLabel('检索策略', { exact: true }).selectOption('HYBRID')
+  await pickOption(page, '检索策略', '混合 RRF')
   await page.getByLabel('检索关键词').fill('HikariPool')
   await page.getByLabel('检索服务').fill('order-service')
   await page.getByRole('button', { name: '检索知识', exact: true }).click()
-  await expect(page.getByText(/本次已降级为关键词检索.*向量路径暂不可用/)).toBeVisible()
+  await expect(page.getByText(/本次已降级为 BM25 稀疏检索.*向量路径暂不可用/)).toBeVisible()
   expect(searchBody).toMatchObject({ strategy: 'HYBRID', allowFallback: true })
   await expect(page.getByText('引用：version-1 / chunk-1')).toBeVisible()
 })
@@ -256,8 +264,72 @@ test('missing capability API keeps keyword available and vector controls disable
     return route.fulfill({ json: { code: 'OK', data: { items: [], total: 0, page: 1, size: 20 } } })
   })
   await login(page)
-  await expect(page.getByLabel('检索策略', { exact: true })).toHaveValue('KEYWORD')
-  await expect(page.getByRole('option', { name: '向量语义', exact: true })).toHaveAttribute('disabled', '')
-  await expect(page.getByRole('option', { name: '混合 RRF', exact: true })).toHaveAttribute('disabled', '')
+  await expectSelected(page, '检索策略', '关键词')
+  await selectBox(page, '检索策略').click()
+  const options = page.locator('.el-select-dropdown:visible').getByRole('option')
+  await expect(options.filter({ hasText: '向量语义' })).toHaveClass(/is-disabled/)
+  await expect(options.filter({ hasText: '混合 RRF' })).toHaveClass(/is-disabled/)
+  await page.keyboard.press('Escape')
   await expect(page.getByText('检索能力暂不可读取，当前仅使用关键词。')).toBeVisible()
 })
+
+for (const extension of ['txt', 'pdf', 'docx']) {
+  test(`uploads ${extension.toUpperCase()} bytes and exposes BM25 without embeddings`, async ({
+    page,
+  }) => {
+    let uploaded = false
+    await page.route('**/api/v1/**', async (route) => {
+      const req = route.request()
+      const path = new URL(req.url()).pathname
+      let data: unknown = { items: [], total: 0, page: 1, size: 20 }
+      if (path.endsWith('/retrieval-capabilities')) {
+        data = {
+          vectorEnabled: false,
+          defaultStrategy: 'KEYWORD',
+          availableStrategies: ['KEYWORD', 'BM25', 'SPARSE'],
+        }
+      } else if (path === '/api/v1/knowledge/documents' && req.method() === 'POST') {
+        const form = await new Response(req.postDataBuffer(), {
+          headers: { 'Content-Type': req.headers()['content-type']! },
+        }).formData()
+        const file = form.get('file') as File
+        expect(file.name).toBe('runbook.' + extension)
+        expect(Buffer.from(await file.arrayBuffer())).toEqual(Buffer.from([0, 1, 2, 255]))
+        expect(JSON.parse(await (form.get('metadata') as Blob).text())).toMatchObject({
+          title: 'Runbook',
+          filename: 'runbook.' + extension,
+          content: '',
+        })
+        uploaded = true
+        data = { docId: document.docId, versionId: 'version-1', taskId: 'task-1' }
+      } else if (path.endsWith('/' + document.docId)) data = document
+      else if (path.endsWith('/search')) {
+        expect(req.postDataJSON().strategy).toBe('BM25')
+        data = { strategy: 'BM25_V1', embeddingStatus: 'NOT_CONFIGURED', items: [] }
+      }
+      await route.fulfill({
+        status: path === '/api/v1/knowledge/documents' && req.method() === 'POST' ? 202 : 200,
+        json: { code: 'OK', data },
+      })
+    })
+    await login(page)
+    await pickOption(page, '检索策略', 'BM25 稀疏检索')
+    await expect(page.getByText('无模型调用', { exact: true })).toBeVisible()
+    await page.getByLabel('检索关键词').fill('connection pool')
+    await page.getByLabel('检索服务').fill('order-service')
+    await page.getByRole('button', { name: '检索知识', exact: true }).click()
+    await expect(page.getByText('实际策略：BM25_V1')).toBeVisible()
+    await page.getByRole('button', { name: '＋ 上传知识文档', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('文档标题').fill('Runbook')
+    await dialog.getByLabel('所属服务').fill('order-service')
+    await dialog.getByLabel('知识文档文件').setInputFiles({
+      name: 'runbook.' + extension,
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from([0, 1, 2, 255]),
+    })
+    await dialog.getByRole('button', { name: '提交并切片' }).click()
+    await expect(page.getByRole('heading', { name: '知识文档详情' })).toBeVisible()
+    expect(uploaded).toBe(true)
+  })
+}

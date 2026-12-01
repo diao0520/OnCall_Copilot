@@ -1,0 +1,252 @@
+@media (min-width: 1550px) {
+  .content {
+    padding-top: 45px;
+  }
+  .page-heading {
+    margin-bottom: 35px;
+  }
+  .stats {
+    margin-bottom: 30px;
+  }
+}
+@media (max-width: 1200px) {
+  .sidebar {
+    width: 196px;
+    padding-left: 15px;
+    padding-right: 15px;
+  }
+  .main-area {
+    margin-left: 196px;
+  }
+  .content {
+    padding: 29px 25px 15px;
+  }
+  .topbar {
+    padding: 0 25px;
+  }
+  .stats {
+    gap: 12px;
+  }
+  .stat {
+    padding: 16px;
+  }
+  .filters .el-form-item {
+    min-width: 120px;
+  }
+  .updated {
+    display: none;
+  }
+  .brand strong {
+    font-size: 15px;
+  }
+}
+@media (max-width: 900px) {
+  .sidebar {
+    width: 78px;
+    padding: 25px 12px;
+  }
+  .sidebar .brand {
+    justify-content: center;
+  }
+  .sidebar .brand strong,
+  .workspace-switch,
+  .nav-label,
+  .sidebar-bottom {
+    display: none;
+  }
+  .sidebar .nav-item {
+    font-size: 0;
+    padding: 12px;
+    justify-content: center;
+    margin-top: 35px;
+  }
+  .sidebar .nav-count {
+    display: none;
+  }
+  .sidebar .nav-icon {
+    font-size: 22px;
+  }
+  .main-area {
+    margin-left: 78px;
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .content {
+    padding: 26px 22px;
+  }
+  .topbar {
+    padding: 0 22px;
+  }
+  .filters {
+    flex-wrap: wrap;
+  }
+  .filters .el-form-item {
+    flex: 1;
+    min-width: 140px;
+  }
+  .filters .service-filter {
+    max-width: none;
+  }
+  .login-page {
+    padding: 32px 20px;
+  }
+  .login-panel {
+    padding: 28px 28px 24px;
+  }
+}
+@media (max-width: 600px) {
+  .sidebar {
+    display: none;
+  }
+  .main-area {
+    margin-left: 0;
+  }
+  .content {
+    padding: 24px 16px 12px;
+  }
+  .topbar {
+    height: 60px;
+    padding: 0 16px;
+    font-size: 10px;
+  }
+  .topbar i {
+    margin: 0 7px;
+  }
+  .user-menu {
+    gap: 7px;
+  }
+  .user-menu .text-button {
+    padding-left: 10px;
+    margin-left: 0;
+  }
+  .page-heading {
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 23px;
+  }
+  .page-heading h1 {
+    font-size: 23px;
+  }
+  .page-heading p {
+    font-size: 10px;
+    max-width: 210px;
+    line-height: 1.8;
+  }
+  .refresh {
+    font-size: 10px;
+    padding: 7px 10px;
+    white-space: nowrap;
+    min-height: 34px;
+    margin-top: 20px;
+  }
+  .stats {
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .stat {
+    padding: 14px;
+  }
+  .stat strong {
+    font-size: 27px;
+  }
+  .stat small {
+    font-size: 9px;
+  }
+  .stat > div {
+    font-size: 10px;
+  }
+  .stat-symbol {
+    width: 25px;
+    height: 25px;
+    font-size: 15px;
+  }
+  .panel-heading {
+    padding: 19px 16px;
+  }
+  .filters {
+    padding: 0 16px 18px;
+    gap: 10px;
+  }
+  .filters .el-form-item {
+    min-width: calc(50% - 10px);
+  }
+  .filters .service-filter {
+    flex-basis: calc(60% - 10px);
+  }
+  .table-footer {
+    padding: 14px 16px;
+  }
+  .table-footer > div {
+    gap: 8px;
+  }
+  .workspace-note {
+    font-size: 9px;
+  }
+  .app-footer {
+    padding: 17px 16px;
+    font-size: 9px;
+  }
+  .login-page {
+    padding: 20px 14px;
+    align-items: center;
+  }
+  .login-panel {
+    padding: 24px 20px 20px;
+    border-radius: 12px;
+  }
+  .login-brand {
+    padding-bottom: 16px;
+    margin-bottom: 18px;
+  }
+  .login-card h1 {
+    font-size: 21px;
+  }
+  .login-meta {
+    margin-top: 16px;
+    padding-top: 12px;
+  }
+  .drawer-header {
+    padding: 22px;
+  }
+  .detail-overview {
+    padding: 24px 22px;
+  }
+  .detail-overview h3 {
+    font-size: 18px;
+  }
+  .detail-grid {
+    gap: 22px 15px;
+  }
+  .detail-grid dd {
+    font-size: 11px;
+  }
+  .action-panel,
+  .detail-notice {
+    margin-left: 22px;
+    margin-right: 22px;
+  }
+  .drawer-message {
+    margin-left: 22px;
+    margin-right: 22px;
+  }
+  .detail-tabs {
+    padding: 0 22px;
+    gap: 18px;
+  }
+  .timeline {
+    padding: 25px 22px;
+  }
+  .timeline-meta {
+    flex-direction: column;
+    gap: 5px;
+  }
+  .action-panel small {
+    max-width: 110px;
+    line-height: 1.7;
+  }
+  .alert-list {
+    padding-left: 22px;
+    padding-right: 22px;
+  }
+}
