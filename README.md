@@ -1,172 +1,623 @@
+<a id="top"></a>
+
+<div align="center">
+
 # OnCall Copilot
 
-面向Java微服务的运维告警助手。当前部署为Maven common模块与单Spring Boot应用，已形成告警接入、Incident、知识检索、受控诊断、人工审批/工单、恢复验证及复盘回灌的本地业务切片，尚未完成完整MVP验收。
+**Incident Response Workspace**
 
-> 说明：`docs/` 下只有各子系统的长期参考文档入库；过程性的 PRD 完成度评估、需求审计、架构决策记录（ADR）与验证产物属于本地留存，不随仓库分发。
+面向 Java 微服务的运维告警助手
 
-后端Java21 / Spring Boot3.5.16，前端Vue3 / TypeScript / Vite，Node通过nvm使用根目录.nvmrc版本22.23.2；终端优先PowerShell7。本机使用phpStudy Pro MySQL8.0.12，应用使用oncall专用库和账号，凭据在被忽略的.env中，管理员密码不保存。
+![Java](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.16-brightgreen)
+![Vue](https://img.shields.io/badge/Vue-3.5-42b883)
+![Element Plus](https://img.shields.io/badge/Element%20Plus-2.14-409eff)
+![License](https://img.shields.io/badge/License-Apache%202.0-lightgrey)
+![Release](https://img.shields.io/badge/release-0.1.0--SNAPSHOT-purple)
+![PRs](https://img.shields.io/badge/PRs-welcome-brightgreen)
 
-## 已实现
+**简体中文**
 
-- 原始字节HMAC、时间窗和持久化nonce；单条Generic及最多100条SkyWalking整批校验/事务接入。
-- 业务幂等、环境/集群/命名空间/服务/告警名聚合；版本控制、时间线及源恢复水位。
-- RocketMQ5.5.1真实发布/消费，Outbox短事务租约认领、事务外发送、稳定eventId和同消费组幂等。
-- 发布重试/死信、消费毒消息隔离、管理员原因审计重放；消费事务与MySQL会话锁等待时限。
-- Incident同事务生成去重通知任务；企业微信官方HTTPS通道、跨实例频控、重试、DLQ及送达不确定停发。
-- 中文事件工作台：内存Bearer会话认证、权限作用域、筛选分页、详情、关联告警、认领/调查/缓解。
-- MySQL迁移治理：InnoDB、外键、会话UTC，保持phpStudy全局默认配置不变。
+</div>
 
-**本机企业微信自动通知已获授权开启。** 真实群收件与自动链路已验证；10条历史测试通知保留为SUPPRESSED，没有补发。SkyWalking协议和签名代理已实现，真实OAP对接尚需运行对应监控环境。
+---
 
-## 启动（PowerShell7）
+## 文档信息
 
-本机.env和MQ运行依赖已准备。启动Broker并检查状态：
+| 项目 | 内容 |
+|---|---|
+| 项目版本 | 0.1.0-SNAPSHOT |
+| 文档版本 | v1.0 |
+| 最后更新 | 2026-12-01 |
+| 运行环境 | JDK 21 · Spring Boot 3.5.16 · Maven 3.9+ · Node 22.23.2 |
+| 开源协议 | [Apache License 2.0](LICENSE) |
+| 前端技术栈 | Vue 3.5 · TypeScript · Vite · Element Plus · Pinia · vue-router |
+| 当前阶段 | 第一阶段 · 告警接入与事件管理（业务切片可用，未完成完整 MVP 验收） |
 
-~~~powershell
+## 目录
+
+- [概述](#概述)
+- [功能特性](#功能特性)
+- [界面预览](#界面预览)
+- [系统架构](#系统架构)
+- [快速开始](#快速开始)
+- [使用指南](#使用指南)
+- [核心机制](#核心机制)
+- [配置说明](#配置说明)
+- [项目结构](#项目结构)
+- [兼容性与限制](#兼容性与限制)
+- [常见问题](#常见问题)
+- [路线图](#路线图)
+- [更新日志](#更新日志)
+- [贡献指南](#贡献指南)
+- [开源协议](#开源协议)
+
+---
+
+## 概述
+
+**OnCall Copilot** 是一款面向 Java 微服务团队的运维告警处理平台。它把零散的监控告警收拢成可追踪的事件，把处理过程沉淀成可检索的知识，并用受控的 AI 辅助给出有据可查的排查建议。
+
+平台当前部署为 Maven 多模块工程（`oncall-common` + `alert-service`）与单 Spring Boot 应用，前端为独立的 Vue 3 应用。已经形成**告警接入 → 事件聚合 → 受控诊断 → 人工审批/工单 → 恢复验证 → 复盘回灌**的完整业务切片。
+
+> 说明：`docs/` 下只入库各子系统的长期参考文档；过程性的 PRD 完成度评估、需求审计、架构决策记录（ADR）与验证产物属于本地留存，不随仓库分发。
+
+### 核心价值
+
+- **告警不丢**：原始字节 HMAC、时间窗与持久化 nonce 防重放，事务发件箱保证「入库即投递」。
+- **事件可追**：环境/集群/命名空间/服务/告警名五维聚合，版本控制与完整时间线，每次状态变更都有依据。
+- **诊断有据**：AI 只做只读排查建议，报告中的每条结论都必须绑定真实工具证据或知识引用，证据撤回即报告隐藏。
+- **闭环可验**：恢复必须经过验证，普通接口不能直接把事件推进到 RESOLVED/CLOSED。
+- **本地优先**：H2 + 内存消息传输即可跑通全链路，不依赖任何外部服务。
+
+### 设计原则
+
+1. **证据优先**：诊断结论必须可回溯到工具证据或知识引用，无法取证时返回 PARTIAL 而不是让模型猜。
+2. **只读边界**：诊断与工具执行是只读的，不提供任意命令执行能力，也不接受用户提交的 shell 片段。
+3. **服务端鉴权**：前端不做权限判定，所有授权在服务端按服务/环境作用域完成。
+4. **显式优于隐式**：状态机收敛在服务端，非法跃迁一律拒绝；消息组相同的实例必须连接同一权威数据库。
+5. **可降级**：向量检索、AI 诊断、企业微信通知均可独立关闭，关闭后系统退化为纯关键词 + 人工流程。
+
+---
+
+## 功能特性
+
+| 分类 | 能力 |
+|---|---|
+| 告警接入 | 原始字节 HMAC、时间窗校验、持久化 nonce 防重放；单条 Generic 与最多 100 条 SkyWalking 整批事务接入 |
+| 事件聚合 | 环境/集群/命名空间/服务/告警名五维聚合；版本控制、时间线、源恢复水位；手动升级严重程度 |
+| 消息可靠性 | RocketMQ 5.x 真实收发；Outbox 短事务租约认领、事务外发送、稳定 eventId、同消费组幂等 |
+| 故障隔离 | 发布重试与死信、消费毒消息隔离、管理员原因审计重放；消费事务与 MySQL 会话锁等待时限 |
+| 通知 | 企业微信官方 HTTPS 通道；跨实例频控、重试、DLQ，送达不确定时停发而非重复轰炸 |
+| 知识库 | MD/PDF/DOCX/TXT 上传、异步切片、人工审核发布、版本管理与引用溯源 |
+| 检索 | 关键词、BM25/SPARSE、Dense 向量、Hybrid RRF 融合；按服务/环境授权过滤 |
+| AI 诊断 | 异步任务保存不可变快照与结构化报告；SSE 展示排队/检索/生成/终态；幂等提交、取消、重试与反馈 |
+| 只读工具 | 六类工具协议与统一 Evidence；固定安全采集计划、执行审计、SSE 推送 |
+| 工单与审批 | 提交送审、审批、恢复验证与流转记录；处置保留每次完整正文及证据 |
+| 复盘回灌 | 结构化复盘模板、审核流与知识回灌，作者不能自审 |
+| 业务管理 | 持久化身份/范围、告警来源与分级规则、Owner 路由；只读角色、按账号授权、失败锁定与会话撤销 |
+| 运营看板 | 按服务与环境的活跃/处置中/已关闭统计、MTTA/MTTR、ECharts 处置分布图 |
+| 消息可靠性运维 | 重试、死信重放、消费组状态查看与审计 |
+
+---
+
+## 界面预览
+
+> 界面语言为简体中文。仓库不附带截图（避免二进制资源随版本膨胀），克隆后按[快速开始](#快速开始)启动即可查看。
+
+工作台采用可折叠侧边栏 + 面包屑 + 多标签页的结构，包含七个工作区：
+
+| 工作区 | 说明 |
+|---|---|
+| 事件管理 | 事件列表、状态/环境/服务筛选、统计卡片、事件详情抽屉（时间线、关联告警、诊断、工单、复盘、关联事件、维护静默） |
+| 总览 | 按当前筛选范围的活跃 SEV1/SEV2、未认领、处置中、已关闭统计，可跳转同范围的工单列表 |
+| 知识库 | 文档上传、切片状态、版本管理与审核发布、检索测试 |
+| 业务管理 | 身份与服务范围、告警来源、分级规则、Owner 路由、依赖规则、维护静默、通知通道 |
+| 运营看板 | 服务级处置统计与 ECharts 分布图 |
+| 工单列表 | 工单队列、审批与恢复验证 |
+| 消息可靠性 | 重试、死信重放与消费组状态 |
+
+- **事件详情**：九个页签横向滚动，窄屏不裁切；关闭后焦点回到触发元素。
+- **多标签页**：打开过的工作区保留为标签，可单独关闭；关闭当前页自动回退到相邻页。
+- **响应式**：≤900px 侧边栏收为图标态，≤600px 改为顶部导航，390px 视口无横向溢出。
+
+---
+
+## 系统架构
+
+平台采用**告警链路 + 事件内核 + 能力模块**的分层架构，依赖方向单向：
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#F7F9FC', 'primaryBorderColor': '#9AA5B1', 'primaryTextColor': '#1F2933', 'lineColor': '#6B7A8F', 'secondaryColor': '#E8F1FF', 'tertiaryColor': '#FFFFFF', 'clusterBkg': '#FAFBFC', 'clusterBorder': '#B8C2CC', 'edgeLabelBackground': '#FFFFFF'}}}%%
+flowchart TB
+    subgraph Client["客户端"]
+        Web["Vue 3 工作台<br/>Element Plus · Pinia · vue-router"]
+        Hook["SkyWalking 转发器<br/>动态 HMAC 签名"]
+    end
+
+    subgraph Api["接口层"]
+        AlertApi["WebhookController<br/>告警接入"]
+        IncApi["IncidentController<br/>事件读写 / 状态流转"]
+        BizApi["管理 · 工单 · 复盘<br/>知识 · 可靠性 API"]
+    end
+
+    subgraph Core["事件内核"]
+        Ingest["AlertIngestion<br/>HMAC · nonce · 幂等"]
+        Agg["IncidentAggregator<br/>五维聚合 · 版本控制"]
+        Fsm["IncidentTransitions<br/>状态机收敛"]
+        Outbox["OutboxDispatcher<br/>租约认领 · 事务外发送"]
+    end
+
+    subgraph Cap["能力模块"]
+        Diag["diagnosis<br/>快照 · 报告 · 校验"]
+        Tools["tools<br/>只读采集 · Evidence"]
+        Know["knowledge<br/>切片 · 索引 · 检索"]
+        Llm["llm<br/>本地 / 外部提供方"]
+        Ticket["tickets · recovery<br/>审批 · 恢复验证"]
+        Post["postmortem<br/>复盘回灌"]
+        Notify["notification<br/>企业微信 · 频控 · DLQ"]
+    end
+
+    subgraph Store["数据存储"]
+        Mysql[("MySQL / H2<br/>业务库 + Flyway")]
+        Mq[("RocketMQ<br/>告警 / 工单 Topic")]
+        Vec[("Milvus<br/>向量索引")]
+        Model[("Ollama / 外部 API<br/>Embedding · LLM")]
+    end
+
+    Hook -->|"签名 Webhook"| AlertApi
+    Web -->|"REST / SSE"| IncApi
+    Web -->|"REST"| BizApi
+
+    AlertApi --> Ingest
+    IncApi --> Agg
+    IncApi --> Fsm
+    BizApi --> Ticket
+    BizApi --> Know
+
+    Ingest --> Agg
+    Agg -->|"同事务"| Outbox
+    Outbox --> Mq
+    Mq -->|"消费"| Notify
+    Mq -->|"消费"| Diag
+
+    Fsm -->|"恢复后触发"| Post
+    Ticket -->|"验证通过"| Fsm
+
+    Diag --> Tools
+    Diag --> Know
+    Diag --> Llm
+    Know --> Vec
+    Know --> Model
+    Llm --> Model
+
+    Ingest --> Mysql
+    Agg --> Mysql
+    Diag --> Mysql
+    Ticket --> Mysql
+    Post --> Mysql
+
+    style Core fill:#E8F1FF,stroke:#5B8DEF,stroke-width:2px
+```
+
+### 核心组件
+
+| 组件 | 职责 |
+|---|---|
+| `AlertIngestion` | 原始字节 HMAC 校验、时间窗与 nonce 防重放、业务幂等 |
+| `IncidentAggregator` | 五维聚合、版本控制、时间线写入、源恢复水位 |
+| `IncidentTransitions` | 状态机收敛；普通接口不能直接进入 RESOLVED/CLOSED |
+| `OutboxDispatcher` | 短事务租约认领、事务外发送、稳定 eventId |
+| `ScopeAccess` | 服务/环境作用域鉴权，所有读写的统一入口 |
+| `diagnosis` | 不可变快照、结构化报告、引用校验与安全失败码 |
+| `tools` | 只读工具协议、固定采集计划、Evidence 落库与审计 |
+| `knowledge` | 文档切片、版本发布、多策略检索与引用溯源 |
+| `tickets` / `recovery` | 人工审批流与恢复验证，验证通过才允许关闭 |
+| `postmortem` | 结构化复盘、审核流与知识回灌 |
+| `notification` | 企业微信通道、跨实例频控、重试与 DLQ |
+
+---
+
+## 快速开始
+
+### 环境要求
+
+| 项目 | 要求 |
+|---|---|
+| JDK | 21（RocketMQ Broker 可用 17） |
+| Maven | 3.9 及以上 |
+| Node.js | 22.23.2（见 `.nvmrc`，要求 `>=22.12.0 <23 \|\| >=24.0.0`） |
+| 操作系统 | Windows / Linux / macOS，终端优先 PowerShell 7 |
+| 数据库 | MySQL 8.0（本地用专用库与账号）；H2 用于快速模式与隔离测试 |
+| 消息队列 | RocketMQ 5.x（可选，仅消息可靠性相关功能需要） |
+| 浏览器 | Chrome / Edge 最新版本 |
+
+### 获取与启动
+
+```bash
+git clone <仓库地址>
+cd OnCall_Copilot
+```
+
+**首次准备依赖**（其他环境执行一次）：
+
+```powershell
+./scripts/prepare-rocketmq.ps1
+node scripts/setup-mysql.mjs      # 管理员密码只在本机交互输入
+```
+
+已有库/账号或 `.env` 时初始化会停止，不覆盖现有数据。
+
+**启动后端**：
+
+```powershell
 ./scripts/rocketmq-local.ps1 -Action start
 ./scripts/rocketmq-local.ps1 -Action status
-~~~
 
-首次在其他环境准备依赖可执行./scripts/prepare-rocketmq.ps1，首次建库执行node scripts/setup-mysql.mjs（管理员密码只在本机交互输入）。已有库/账号或.env时初始化会停止，不覆盖。Broker使用本机已有JDK17，可通过-JavaHome指定路径；应用仍使用Java21。
-
-启动后端；如8080已有服务，可选择独立端口：
-
-~~~powershell
 $env:SERVER_PORT = '18085'
 ./scripts/dev.ps1 -Profile mysql
-~~~
+```
 
-另开PowerShell7终端启动前端，代理目标与后端端口一致：
+`-Profile local` 使用 H2 快速模式，脚本会显式选择 local 消息传输，避免不同数据库误用同一 MQ 消费组。
 
-~~~powershell
+**启动前端**（另开终端，代理目标与后端端口一致）：
+
+```powershell
 nvm use 22.23.2
 $env:ONCALL_BACKEND_URL = 'http://127.0.0.1:18085'
 cd oncall-web
 npm ci
 npm run dev
-~~~
+```
 
-登录用户名admin或operator，对应密码在本机.env查看。operator默认仅有dev/order-service作用域。凭据不写localStorage或Cookie，刷新后重新登录。
+访问 <http://127.0.0.1:5173/>。
 
-dev.ps1会读取.env，已有进程环境变量优先。本机.env已选择真实rocketmq模式；若只运行H2快速模式，可执行./scripts/dev.ps1 -Profile local，该脚本显式选择local消息传输，避免不同数据库误用同一MQ消费组。消息组相同的应用实例必须连接同一权威数据库；隔离测试使用独立Topic和消费组。
+**启停与状态**（脚本按 JAR 路径精确识别进程，不会误停你其他的 Java 服务）：
 
-## 演示和验证
+```powershell
+./scripts/backend-local.ps1  -Action status|start|stop
+./scripts/frontend-local.ps1 -Action status|start|stop
+```
 
-向运行中的后端发送签名Generic告警：
+**登录**：用户名 `admin` 或 `operator`，密码在本地 `.env` 中。`operator` 默认仅有 `dev/order-service` 作用域。凭据只保存在页面内存，刷新后需重新登录。
 
-~~~powershell
+---
+
+## 使用指南
+
+### 事件工作台
+
+1. 顶部筛选条按**事件状态 / 运行环境 / 所属服务**过滤，筛选条件同步到 URL，可直接分享链接。
+2. 列表展示严重程度、当前状态、环境、告警数、责任人与最近观测时间。
+3. 点击事件标题打开详情抽屉，九个页签覆盖完整处理链路：
+
+| 页签 | 用途 |
+|---|---|
+| 活动时间线 | 全部状态变更与备注记录 |
+| 关联告警 | 聚合到该事件的原始告警 |
+| AI 诊断 | 启动诊断、查看报告与历史会话 |
+| 证据详情 | 只读工具采集的证据与来源 |
+| 审批与工单 | 提交送审、审批、恢复验证 |
+| 复盘与知识 | 结构化复盘与知识回灌 |
+| 关联事件 | 建立/解除事件关联，含疑似主故障标注 |
+| 维护静默 | 当前生效的维护静默窗口 |
+| 业务追踪 | 负责人、升级与独立备注 |
+
+4. 底部按当前状态给出下一步操作；非法跃迁由服务端拒绝并提示刷新。
+
+### AI 诊断
+
+在事件详情选择「AI 诊断」，核对上下文后手动开始。异步任务保存不可变快照、模型/Prompt/知识版本与结构化报告；SSE 展示排队、检索、生成与终态，刷新后可查看历史。支持幂等提交、取消、新会话重试以及「有帮助/不准确/证据不足」反馈。
+
+知识不足时返回 **PARTIAL**，不调用模型推断根因；引用撤回或权限失效后隐藏报告。
+
+### 知识库
+
+`admin` 可上传文档、查看历史版本/切片、审核发布和删除；`operator` 只能读取授权范围。上传只表示持久化，异步切片完成后为 CHUNKED，草稿需审核发布才进入检索。新版本发布前旧版保持有效，删除立即不可检索。
+
+上传文档需完成切片、人工发布并创建向量索引；只有 READY 且模型/修订/维度/集合匹配的已发布版本参与向量召回。已存在文档不会自动补建索引。
+
+### 业务管理
+
+持久化身份与服务范围、告警来源、基础分级规则、Owner 路由、依赖规则、维护静默与通知通道。账号支持只读角色、按账号操作授权、失败锁定与管理员解锁、退出和会话撤销。Owner 路由会拒绝无处置权限的账号。
+
+### 演示与验证
+
+向运行中的后端发送签名 Generic 告警：
+
+```powershell
 . ./scripts/load-env.ps1
 $env:ONCALL_API_URL = 'http://127.0.0.1:18085'
 node scripts/demo-alert.mjs
-~~~
+```
 
 自动验证：
 
-~~~powershell
+```powershell
 mvn '-Doncall.build.directory=.build-verification' spotless:check verify
-# 可选：同时执行3项真实MySQL非破坏性检查
+
+# 可选：同时执行 3 项真实 MySQL 非破坏性检查
 . ./scripts/load-env.ps1
 $env:ONCALL_MYSQL_RELIABILITY_TEST = 'true'
 mvn spotless:check verify
 node scripts/smoke.mjs --mysql --rocketmq --stress
-# 专项环境本机已准备；其他机器首次需node scripts/setup-mq-validation.mjs
 node scripts/mq-reliability.mjs
-~~~
-
-专项环境使用独立oncall_mq_validation账号/库、Topic和消费组；配置在.env.mq-validation。测试数据采用随机服务标识，不截断业务表。实际结果、覆盖率与限制见[验证记录](docs/VERIFICATION.md)，启动/消息可靠性细节见[消息文档](docs/MESSAGING.md)。
+```
 
 日常回归用低噪声入口（日志落盘，控制台只回显统计与失败根因）：
 
-~~~powershell
+```powershell
 ./scripts/test-quick.ps1                     # 全量后端
 ./scripts/test-quick.ps1 -Changed            # 只跑 git 改动影响到的测试类
 ./scripts/test-quick.ps1 -Test DiagnosisFlowTest,MarkdownChunkerTest
 ./scripts/test-quick.ps1 -Suite all -Plan    # 只看将要执行的命令
-~~~
+```
 
-每次运行写入`.local/test-quick/<时间戳>/`（backend.log、summary.txt），默认保留最近20轮。构建目录固定`.build-quick`，与正在运行的后端target隔离。前端`npm run test`与e2e需在终端直接运行：应用内执行环境禁止子进程捕获管道时会报`spawn EPERM`。Mockito内联mock依赖JVM self-attach，受限环境会报`Could not initialize plugin: MockMaker`，需在完整权限终端重跑。
+每次运行写入 `.local/test-quick/<时间戳>/`（`backend.log`、`summary.txt`），默认保留最近 20 轮。
 
-## 通知与SkyWalking
+---
 
-通知默认关闭，企业微信配置和任务状态见[通知文档](docs/NOTIFICATIONS.md)。本机已抑制历史测试任务并开启正式通知，新环境仍默认关闭。
+## 核心机制
 
-SkyWalking官方Webhook仅支持静态headers，本机代理使用独立Bearer令牌接收，再转成后端动态HMAC。启动前运行. ./scripts/load-env.ps1，并设置ONCALL_SKYWALKING_BACKEND指向后端，然后运行node scripts/skywalking-forwarder.mjs。其入口为127.0.0.1:18082/skywalking，仅适合同机可信集成。协议/服务映射限制见[SkyWalking文档](docs/SKYWALKING.md)。
+### 告警接入
 
-## 当前边界
+- 签名基于**原始请求字节**计算 HMAC，避免 JSON 序列化差异导致验签失败。
+- 时间窗 + 持久化 nonce 双重防重放，nonce 落库而非内存，重启后依然有效。
+- 单条 Generic 与最多 100 条 SkyWalking 整批校验、整批事务接入，部分失败即整批回滚。
 
-Gateway、Nacos、Seata、Redis 经逐组件论证后**主动不引入**（Redis 仅在 SSE 需多实例时作为唯一例外）；数据访问保留 JdbcTemplate，不引入 ORM。两项决策的完整论证记录在本地留存的 ADR-0001 与 ADR-0002 中，不随仓库分发。当前的结构缺口是模块边界、状态机收敛、一致性断链与可观测空白四项。
+### 事件聚合与状态机
 
-功能层面仍未完成：知识检索质量评测的多策略对比、知识评测 API、DLQ 重放与运营指标 API、UI-02/09/10 三个页面、诊断多轮重规划、token 成本台账、Nacos 配置项。普通接口不能直接进入 RESOLVED/CLOSED。MQ 为单机开发配置，未完成生产高可用、灾备或容量验收，不能把功能测试结果写成生产性能结论。
+按环境/集群/命名空间/服务/告警名五维聚合，每次变更写入时间线并递增版本。状态流转由服务端状态机收敛：
 
-接口见[API](docs/API.md)，现状设计见[架构](docs/ARCHITECTURE.md)，后续任务见[路线图](docs/ROADMAP.md)。停止本项目MQ可执行./scripts/rocketmq-local.ps1 -Action stop，不影响其他服务。
+```
+OPEN → ACKNOWLEDGED → INVESTIGATING → MITIGATED → RESOLVED → CLOSED
+```
 
-## 数据库注释与字段字典
+普通接口不能直接进入 RESOLVED/CLOSED —— 必须先完成恢复验证并人工确认。
 
-本机oncall库的33张项目表、279个字段已补齐中文注释，涵盖状态、计数、幂等、租约及UTC时间口径，详见[数据库字段字典](docs/database/SCHEMA.md)。MySQL专属V6/V7迁移仅补充元数据，历史迁移不变；flyway_schema_history继续由框架管理。
+### 消息可靠性
 
-## 知识库（I2第一切片）
+- Outbox 短事务租约认领，事务外发送，避免长事务拖垮数据库。
+- 稳定 eventId + 同消费组幂等，重复投递不产生重复副作用。
+- 发布重试与死信、消费毒消息隔离、管理员原因审计重放。
+- 消息组相同的实例必须连接同一权威数据库；隔离测试使用独立 Topic 和消费组。
 
-重新启动后端并刷新前端后可从侧栏或移动端顶部进入“知识库”。admin可上传Markdown、查看历史版本/切片、审核发布和删除；operator只能读取授权范围。上传只表示持久化，异步切片完成后为CHUNKED，草稿需审核发布才进入关键词检索。新版本发布前旧版保持有效，删除立即不可检索。页面根据实际配置展示可用检索策略。
+### 诊断证据链
 
-当前仅支持JSON携带Markdown正文（.md、512KB/200000字符），正文按纯文本展示、不执行HTML和命令。详见[知识库文档](docs/KNOWLEDGE.md)。真实MySQL/浏览器演练：node scripts/knowledge-smoke.mjs（需先有alert-service/.build-knowledge的exec包和前端依赖）。V8/V9迁移新增知识表和注释；现在33张项目表279字段都有中文注释。
+诊断报告中的每条结论必须绑定真实工具证据或知识引用。引用撤回、过期或权限失效时，原报告立即停止展示而不是保留过期结论。安全失败码细分为 12 类，便于定位是取证失败、引用无效还是模型输出不合规。
 
-## 向量适配与混合检索
+### 检索策略
 
-本机已部署 Milvus v2.6.14（Docker standalone）及 Ollama，真实 MySQL + qwen3-embedding:0.6b（1024维）+ Milvus 全链路已通过索引 READY、Dense/Hybrid-RRF、草稿排除、权限与引用行号、删除补偿验收。测试资源已清理，验收记录留存于本地 `docs/verification/vector-real-smoke.json`（执行产物，不入库）。本机 `.env` 已开启 `ONCALL_VECTOR_ENABLED=true`；其他环境默认仍关闭，本机企业微信已获授权开启。
+| 策略 | 说明 |
+|---|---|
+| 关键词 | 精确词匹配，无外部依赖，向量服务不可用时自动降级到此 |
+| BM25 / SPARSE | 稀疏检索，擅长术语与错误码匹配 |
+| Dense | 向量语义召回，需要 Milvus + Embedding 服务 |
+| Hybrid | BM25 与 Dense 的 RRF 融合，兼顾术语与语义 |
 
-上传文档需完成切片、人工发布并创建向量索引；只有 READY 且模型/修订/维度/集合匹配的已发布版本参与向量召回。已存在文档不会自动补建索引。详见[连接器](docs/VECTOR-CONNECTORS.md)、[索引任务](docs/VECTOR-INDEXING.md)和[检索策略](docs/RETRIEVAL.md)。链路通过不代表语义召回质量达标，固定数据集评测仍待后续完成。
+---
 
-## 本机模型部署与提供方切换
+## 配置说明
 
-本地模型为 qwen3-embedding:0.6b 与 qwen3:1.7b，当前使用 CPU 推理。Embedding、LLM 均可独立选择 LOCAL/EXTERNAL；外部 API 需配置自己的 HTTPS 端点、模型和密钥，未执行真实外部 API 调用。LLM 适配器已可用，Incident 诊断/SSE 已完成，实时工具与工单闭环尚待开发。
+配置通过环境变量注入，`.env.example` 提供全部变量名（**值全部为空**）。`.env` 已被 `.gitignore` 排除，请勿提交真实凭据。
 
-在 Docker Desktop Linux 引擎就绪后运行：
+### 必填
 
-~~~powershell
-./scripts/ollama-local.ps1 -Action start
-./scripts/milvus-local.ps1 -Action start
-./scripts/verify-local-models.ps1
-node scripts/vector-real-smoke.mjs
-~~~
+| 变量 | 说明 |
+|---|---|
+| `ONCALL_WEBHOOK_SECRET` | 告警接入 HMAC 密钥 |
+| `ONCALL_ADMIN_PASSWORD` | 管理员初始密码（启动时 bcrypt 入库，改 `.env` 对已存在账号无效） |
+| `ONCALL_OPERATOR_PASSWORD` | 值班账号初始密码 |
+| `ONCALL_DB_URL` / `ONCALL_DB_USER` / `ONCALL_DB_PASSWORD` | 业务库连接 |
 
-Milvus 健康检查为 `http://127.0.0.1:19091/healthz`，REST 为 `http://127.0.0.1:19530`，仅绑定本机。MinIO 官方容器标签已失效，启动脚本使用同版本官方二进制与 SHA256 构建本地依赖镜像。详细来源、运行维护及切换说明见[模型部署说明](docs/MODEL-PROVIDERS.md)。停止 Milvus 使用 `./scripts/milvus-local.ps1 -Action stop`，保留数据。脚本不会自动重启 Windows。
-## Incident AI 辅助诊断
+### 常用可选
 
-在事件详情选择「AI 诊断」，核对上下文后手动开始。异步任务保存不可变快照、模型/Prompt/知识版本与结构化报告；SSE展示排队、检索、生成与终态，刷新后可查看历史。支持幂等提交、取消、新会话重试以及「有帮助/不准确/证据不足」反馈。知识不足时返回 PARTIAL，不调用模型推断根因；引用撤回或权限失效后隐藏报告。
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `ONCALL_MESSAGING_MODE` | `memory` | `memory` / `rocketmq`；生产必须用 `rocketmq` |
+| `ONCALL_MQ_NAMESRV` | — | NameServer 地址 |
+| `ONCALL_MQ_TOPIC` / `ONCALL_MQ_TICKET_TOPIC` | — | 告警与工单 Topic |
+| `ONCALL_NOTIFICATION_ENABLED` | `false` | 企业微信通知总开关 |
+| `ONCALL_WECOM_WEBHOOK` | — | 企业微信机器人地址 |
+| `ONCALL_VECTOR_ENABLED` | `false` | 向量检索总开关 |
+| `ONCALL_EMBEDDING_PROVIDER` | `local` | `local` / `external` |
+| `ONCALL_LLM_ENABLED` | `false` | AI 诊断总开关 |
+| `ONCALL_LLM_PROVIDER` | `local` | `local` / `external` |
+| `ONCALL_TOOLS_ENABLED` | `false` | 只读工具采集开关 |
+| `ONCALL_TOOLS_ALLOWED_HOSTS` | — | 工具允许访问的主机白名单 |
+| `ONCALL_DIAGNOSIS_GRAPH_MAX_TOOLS` | `8` | 编排 Graph 单次诊断工具预算 |
+| `ONCALL_DIAGNOSIS_GRAPH_DEADLINE_SECONDS` | `180` | 编排 Graph 总超时 |
 
-本机已完成真实 MySQL + Milvus + Ollama + 浏览器联调以及隔离离线端点失败、重复提交、知识撤回验收。仅供人工排查，不执行修复命令，本机企业微信已获授权开启。后端215项测试、前端31项单测和15项浏览器测试通过。使用与接口见[诊断说明](docs/DIAGNOSIS.md)，真实验收记录留存于本地 `docs/verification/diagnosis-real-smoke.json`（执行产物，不入库）。
-## 诊断评测
+完整变量清单与本地模型部署说明见 [.env.example](.env.example) 与 [模型提供方说明](docs/MODEL-PROVIDERS.md)。
 
-固定8案题库和自动评测脚本已完成首轮本地模型基线，硬检查8/8通过；概念覆盖为规则启发式，诊断语义质量仍需人工复核。运行 `node scripts/diagnosis-eval.mjs`，详见[评测说明](docs/DIAGNOSIS-EVALUATION.md)与本地留存的结果报告 `docs/evals/results/diagnosis-eval-latest.md`。
-三轮重复评测与基线比较已完成：24次案例检查23次通过，保留1次结构化报告拒绝，未宣称全部稳定。运行 `node scripts/diagnosis-eval-repeat.mjs --trials 3`；详见[使用说明](docs/DIAGNOSIS-REPEAT-EVALUATION.md)，三轮分析留存于本地 `docs/evals/results/diagnosis-repeat-analysis.md`。
-结构化诊断已升级Prompt v2，细分12类安全失败码并限定真实引用；新三轮24/24硬检查通过，旧失败完整保留。详见[校验说明](docs/DIAGNOSIS-REPORT-VALIDATION.md)，新版结果留存于本地 `docs/evals/reliability-v2/analysis.md`。本轮239项后端、33项前端单测及15项浏览器测试通过，本机企业微信已获授权开启。
-## 正式通知运行状态
+### 安全说明
 
-本机后端与RocketMQ已启动，后端地址 `http://127.0.0.1:8080`。新Incident自动触发企业微信；历史10条测试通知保留为SUPPRESSED且不能重试。查看/停止/启动项目后端使用 `scripts/backend-local.ps1 -Action status|stop|start`；构建前先停止本项目后端以释放应用包。切换证据与使用说明见[通知文档](docs/NOTIFICATIONS.md)。
+- 平台默认按**单机本地环境**设计，直接暴露到公网前必须完成 TLS 终止、凭据替换与限流，详见 [SECURITY.md](SECURITY.md)。
+- 诊断报告会把事件上下文发送给所配置的模型服务商，请确认其数据处理条款符合你的合规要求，或改用本地模型。
+- 知识库文档与诊断证据可能包含生产数据，接入真实数据前请评估留存期限与访问范围。
 
-正式通知开启时，共享业务库的合成告警smoke会提前拒绝执行，以免由正在运行的正式worker发送测试通知；诊断评测继续使用隔离H2。
-## 只读工具与证据
+---
 
-已接入六类工具协议及统一Evidence、固定安全采集计划、执行审计和SSE。真实本机JVM/健康/构建版本可读，Trace/日志外部源未配置时明确返回NOT_CONFIGURED。新诊断可查看“只读工具证据”和来源；细节见[只读工具说明](docs/READONLY-TOOLS.md)。本机工具已开启，企业微信正式通知保持开启，隔离验证未新增群消息。当前仍不是完整自主选工具Graph或工单闭环。
-## 业务监控接入更新（2026-11-13）
+## 项目结构
 
-新增受控 HTTP 请求速率、5xx 错误率、P99 时延，统一指标目录/单位/值域、环境标签隔离，并修复恢复规则采样间隔透传。演示服务记录真实 HTTP 计数与直方图，SELF 不代替业务监控。外部业务端点暂未提供；真实 Prometheus 验收因本地依赖缺失及下载 DNS 失败记录为 BLOCKED，未宣称生产、OAP、Loki 或自动告警接入完成。指标目录与验证边界的细节见[架构说明](docs/ARCHITECTURE.md)。
+### 平台工程
 
-## P0 业务管理（2026-11-16）
+```text
+OnCall_Copilot
+├─ oncall-common/                 # 共享异常与通用类型
+├─ alert-service/                 # 主应用（Spring Boot）
+│  └─ src/main/java/io/oncall/alert
+│     ├─ ingest/                  # 告警接入、HMAC、nonce
+│     ├─ incident/                # 事件聚合、状态机、备注、关联
+│     ├─ messaging/               # Outbox、RocketMQ 收发、死信重放
+│     ├─ notification/            # 企业微信通道、频控、DLQ
+│     ├─ knowledge/               # 文档切片、版本发布、检索
+│     ├─ diagnosis/               # 诊断任务、报告、引用校验、Graph 编排
+│     ├─ tools/                   # 只读工具协议与 Evidence
+│     ├─ llm/                     # 本地/外部模型适配
+│     ├─ tickets/ recovery/       # 审批流与恢复验证
+│     ├─ postmortem/              # 复盘与知识回灌
+│     ├─ management/ policy/      # 身份、来源、规则、Owner 路由、静默
+│     ├─ analytics/               # 运营统计与指标目录
+│     └─ platform/ adapter/       # 跨切面与外部适配
+├─ oncall-web/                    # 前端（Vue 3 + Vite）
+│  ├─ src/
+│  │  ├─ api/                     # 接口封装（含单测）
+│  │  ├─ components/              # 按领域分组的组件
+│  │  ├─ views/                   # 一级页面
+│  │  ├─ layouts/                 # 工作台外壳
+│  │  ├─ router/ stores/ plugins/ # 路由、状态、插件
+│  │  ├─ types/ utils/ assets/    # 类型、工具、样式
+│  │  └─ App.vue / main.ts
+│  └─ e2e/                        # Playwright 端到端用例
+├─ scripts/                       # 本地启停、冒烟与评测脚本
+├─ docs/                          # 子系统参考文档
+├─ .env.example                   # 环境变量模板（值为空）
+└─ .nvmrc                         # Node 版本
+```
 
-工作台新增业务管理入口：持久化身份/范围、告警来源与分级规则、默认 Owner 路由。Incident 支持手动升级、独立备注和追加更正；工单实际处置保留每次完整正文及证据。升级通过 V26–V31 增量迁移。接口清单见[API](docs/API.md)。
+### 生成与构建产物
 
+```text
+target/                           # Maven 构建输出（忽略）
+oncall-web/dist/                  # 前端构建输出（忽略）
+.local/                           # 本地日志与测试报告（忽略）
+```
 
-账号现已支持只读角色、按账号操作授权、失败锁定与管理员解锁、退出和会话撤销。来源/规则管理增加规则预览及配置审计 API；Owner 路由拒绝无处置权限的账号。完整接口见[API](docs/API.md)。新增迁移为 V32、V34、V35；部署前升级数据库并重启后端及前端。
+---
 
+## 兼容性与限制
 
-## 多格式入库、Sparse/BM25 与 RAG 评测（2026-11-16）
+### 兼容性
 
-知识库已支持 MD/PDF/DOCX/TXT 二进制上传、异步切片、人工发布和引用溯源。新增 BM25/SPARSE 稀疏检索，HYBRID 使用 BM25 与 Dense 的 RRF 融合。固定评测含 25 篇语料、57 条问答（单证据/双证据/无证据），通过实际入库和检索计算 Recall@5、MRR@5、nDCG@5；生成质量单独标记未评测。检索实现细节见[知识库](docs/KNOWLEDGE.md)与[检索](docs/RETRIEVAL.md)。前文仅 Markdown、没有 BM25 等说明为历史实现边界，以本节为准。
+- 运行环境：JDK 21、Spring Boot 3.5.16、Maven 3.9+、Node 22.23.2。
+- 数据库：MySQL 8.0（生产/本地）、H2（快速模式与隔离测试）。
+- 消息队列：RocketMQ 5.x（生产）、内存传输（快速模式）。
+- 浏览器：Chrome / Edge 最新版本；e2e 默认使用系统 Edge，可切换到 Chrome 或 Playwright 自带 Chromium。
 
-## 参与与许可
+### 已知限制
 
-- 贡献流程、环境要求与验收标准见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-- 报告安全问题请走私有渠道，见 [SECURITY.md](SECURITY.md)；**不要开公开 issue**。
-- 版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
-- 本项目以 [Apache License 2.0](LICENSE) 授权。
+- 架构上 **Gateway、Nacos、Seata、Redis 主动不引入**（Redis 仅在 SSE 需多实例时作为唯一例外）；数据访问保留 JdbcTemplate，不引入 ORM。
+- 当前的结构缺口是模块边界、状态机收敛、一致性断链与可观测空白四项。
+- 功能层面未完成：知识检索质量的多策略对比、知识评测 API、DLQ 重放与运营指标 API、三个待开发页面、诊断多轮重规划、token 成本台账、Nacos 配置项。
+- MQ 为单机开发配置，**未完成生产高可用、灾备或容量验收**，功能测试结果不能当作生产性能结论。
+- 平台没有内置多租户隔离，隔离依赖部署边界与作用域授权。
+- `docs/` 中部分文档引用了本地留存的过程性产物，clone 后这些链接不可点击。
+
+---
+
+## 常见问题
+
+**Q1：没有 MySQL 和 RocketMQ 能跑起来吗？**
+
+可以。`./scripts/dev.ps1 -Profile local` 使用 H2 与内存消息传输，无需任何外部服务。
+
+**Q2：登录提示认证失效怎么办？**
+
+会话令牌只保存在页面内存中，刷新页面即失效，重新登录即可。这是有意设计，避免令牌落入 localStorage。
+
+**Q3：改了 `.env` 里的管理员密码，为什么登录不生效？**
+
+启动时才会把 `.env` 中的密码 bcrypt 入库，且仅在账号不存在时写入。已存在的账号需删除记录或直接更新 `password_hash`。
+
+**Q4：企业微信通知没发出来？**
+
+检查三处：`ONCALL_NOTIFICATION_ENABLED` 是否为 `true`、`ONCALL_WECOM_WEBHOOK` 是否有效、通道是否被管理员暂停（业务管理 → 通知通道）。历史测试通知保留为 SUPPRESSED，不能重试。
+
+**Q5：AI 诊断返回 PARTIAL 是什么情况？**
+
+表示知识证据不足。此时平台不会让模型推断根因，只返回已确认的事实与人工排查建议，这是设计上的正确行为。
+
+**Q6：e2e 跑不起来？**
+
+默认使用系统 Edge。若未安装，设置 `PLAYWRIGHT_CHANNEL=chrome` 复用系统 Chrome，或 `PLAYWRIGHT_CHANNEL=default` 使用 Playwright 自带 Chromium（需先 `npx playwright install chromium`）。
+
+**Q7：端口被占用怎么办？**
+
+后端用 `$env:SERVER_PORT` 指定端口，前端用 `npm run dev -- --port <端口>`。`backend-local.ps1` 会按 JAR 路径精确识别本项目进程，不会误停其他 Java 服务。
+
+---
+
+## 路线图
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| 第一阶段 | 告警接入、事件聚合、消息可靠性、企业微信通知 | ✅ 已交付 |
+| 第二阶段 | 知识库切片入库、向量索引与混合检索 | ✅ 已交付 |
+| 第三阶段 | 只读工具与统一 Evidence、AI 辅助诊断 | ✅ 已交付 |
+| 第四阶段 | 工单审批、恢复验证、复盘回灌 | ✅ 已交付 |
+| 第五阶段 | 业务管理、运营看板、消息可靠性运维视图 | ✅ 已交付 |
+| 下一阶段 | 知识评测 API、DLQ 重放与运营指标 API、诊断多轮重规划 | 🚧 规划中 |
+
+已交付能力：
+
+- [x] 原始字节 HMAC + 时间窗 + 持久化 nonce 的告警接入
+- [x] 五维聚合、版本控制与完整时间线
+- [x] RocketMQ 真实收发、Outbox 租约、死信重放与审计
+- [x] 企业微信通知通道与跨实例频控
+- [x] 知识库多格式入库、审核发布、BM25/Dense/Hybrid 检索
+- [x] 只读工具采集与证据落库
+- [x] 基于 LLM 的只读诊断与报告引用校验
+- [x] 工单审批、恢复验证与复盘回灌
+- [x] 业务管理、运营看板、消息可靠性运维
+- [x] 前端迁移到 vue-router 与 Element Plus
+
+---
+
+## 更新日志
+
+### 未发布
+
+**新增**
+
+- 事件关联、业务追踪与独立备注，支持更正备注保留原文
+- 工单人工审批流：提交送审、审批、恢复验证与流转记录
+- 消息可靠性运维视图：重试、死信重放与消费组状态
+- 知识库文档版本管理与混合检索评测
+- AI 诊断编排 Graph：工具预算、检查点与中断恢复
+
+**变更**
+
+- 前端由手写 hash 路由迁移到 vue-router，`App.vue` 只保留 `<router-view />`，职责拆分到 `router/`、`stores/`、`layouts/` 与 `views/`
+- 前端 UI 全量迁移到 Element Plus，图标经插件全局注册
+- 工作台外壳改为可折叠侧边栏 + 面包屑 + 多标签页
+- Element Plus 样式覆盖集中到 `src/assets/styles/element-ui.css`，主题色改由 CSS 变量控制
+- `BusinessException` 支持携带结构化 `details`
+
+**修复**
+
+- 修复登录页输入框双边框与标签错位
+- 修复表格样式被原生选择器污染导致行高异常
+- 修复诊断报告证据锚点被前端路由拦截
+
+**移除**
+
+- 执行产物、容量压测原始数据与过程性文档不再纳入版本控制（本地留存）
+
+### 0.1.0 - 2026-11-03
+
+首个可运行切片：告警接入、事件聚合、RocketMQ 真实收发、企业微信通知、知识库、只读工具、AI 诊断与中文事件工作台。详见 [CHANGELOG.md](CHANGELOG.md)。
+
+---
+
+## 贡献指南
+
+1. Fork 本仓库并新建分支：`git checkout -b feature/your-feature`
+2. 提交前确保后端 `mvn -B -pl alert-service -am test` 与前端 `npm run typecheck && npm run lint && npm run test && npm run build` 通过
+3. 涉及界面改动请同步跑 `npx playwright test`
+4. 提交信息使用 Conventional Commits 前缀，**中文描述**，与仓库历史一致
+5. 发起 Pull Request，描述改动动机、影响范围与验证方式
+
+完整流程、代码约定与验收标准见 [CONTRIBUTING.md](CONTRIBUTING.md)。安全问题请走私有渠道，见 [SECURITY.md](SECURITY.md) —— **不要开公开 issue**。
+
+---
+
+## 开源协议
+
+本项目基于 [Apache License 2.0](LICENSE) 发布，可自由用于商业与非商业项目，请保留版权声明。
+
+<div align="center">
+
+[⬆ 返回顶部](#top)
+
+</div>
