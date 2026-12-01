@@ -163,3 +163,10 @@ Milvus 健康检查为 `http://127.0.0.1:19091/healthz`，REST 为 `http://127.0
 ## 多格式入库、Sparse/BM25 与 RAG 评测（2026-11-16）
 
 知识库已支持 MD/PDF/DOCX/TXT 二进制上传、异步切片、人工发布和引用溯源。新增 BM25/SPARSE 稀疏检索，HYBRID 使用 BM25 与 Dense 的 RRF 融合。固定评测含 25 篇语料、57 条问答（单证据/双证据/无证据），通过实际入库和检索计算 Recall@5、MRR@5、nDCG@5；生成质量单独标记未评测。检索实现细节见[知识库](docs/KNOWLEDGE.md)与[检索](docs/RETRIEVAL.md)。前文仅 Markdown、没有 BM25 等说明为历史实现边界，以本节为准。
+
+## 参与与许可
+
+- 贡献流程、环境要求与验收标准见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 报告安全问题请走私有渠道，见 [SECURITY.md](SECURITY.md)；**不要开公开 issue**。
+- 版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 本项目以 [Apache License 2.0](LICENSE) 授权。
