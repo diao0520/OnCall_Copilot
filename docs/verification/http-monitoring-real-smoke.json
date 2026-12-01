@@ -1,0 +1,23 @@
+{
+  "validatedAt": "2026-11-13T08:55:16.243Z",
+  "status": "BLOCKED",
+  "realPrometheus": false,
+  "controlledDemo": true,
+  "productionBusiness": false,
+  "mock": false,
+  "scrapeIntervalSeconds": 1,
+  "rateWindowSeconds": 60,
+  "ports": {
+    "prometheus": 19092,
+    "demo": 18083
+  },
+  "notificationEnabled": false,
+  "formalDatabaseTouched": false,
+  "onCallConnectorValidated": false,
+  "automatedAlertIngestionValidated": false,
+  "skywalkingValidated": false,
+  "lokiValidated": false,
+  "error": "ENOENT: no such file or directory, open 'E:\\Engineer\\Code\\OnCall_Copilot\\.local\\monitoring\\prometheus\\release.json'",
+  "cleanupComplete": true,
+  "finishedAt": "2026-11-13T08:55:16.245Z"
+}

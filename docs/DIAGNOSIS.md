@@ -18,6 +18,8 @@
 
 ## 知识与报告
 
+从 FR-025 起，新诊断报告独立展示 `confirmedFacts`、`possibleCauses`、`troubleshootingSteps` 和 `missingEvidence`。指标观测可按 Evidence ID 回查，知识引文使用已授权的活动版本和切片。仅有一般参考材料或仍需验证根因时返回 `PARTIAL`。历史报告继续使用原有读取规则。详见 [FR-025 验收记录](verification/fr-025-incident-grounding.md)。
+
 检索复用现有授权知识检索：仅当前已发布、有效、未弃用且可访问的活动版本。优先 HYBRID，向量服务故障可明确降级到关键词；无证据直接 PARTIAL，返回人工核查清单而不调用 LLM。
 
 报告要求 JSON Schema 结构化输出。服务端拒绝重复键、尾随 JSON、未知字段、错误枚举、过长字段、不连续步骤和虚构 chunkId。模型只返回 summary、possibleCauses、troubleshootingSteps、limitations；knowledgeSources 由服务端根据本次授权证据生成，包含文档/版本/切片 ID 和原始行号。可能原因的置信等级最高 MEDIUM，统一附加「尚未通过实时指标验证」提示。
@@ -42,7 +44,7 @@
 | GET | `/diagnosis-model` | 管理者最近模型状态 |
 | POST | `/diagnosis-model/check` | 管理者显式模型检测 |
 
-SSE为有界事件批次，返回 `id`、`event: progress`、JSON data以及 `retry:1500`。客户端用fetch携带认证头，通过after/Last-Event-ID恢复游标；正常EOF后重新读取当前状态，再续读事件。SSE只读，不创建或重启任务，凭据不进入URL。状态和报告持久化，刷新不依赖浏览器本地存储。
+SSE 保持连接并发送持久化进度、工具和终态事件，分别使用 progress、tool 和 terminal 事件名。空闲时每 10 秒发送无游标心跳。fetch 通过认证头访问，断线时使用 after 和 Last-Event-ID 续读。终态后关闭连接，页面重新读取已持久化的报告。单连接上限为 5 分钟，续连只读取进度。
 
 ## 配置与验证
 
@@ -57,3 +59,7 @@ SSE为有界事件批次，返回 `id`、`event: progress`、JSON data以及 `re
 ## 工具基础层进度更新（2026-10-31）
 
 上述I3缺口中的六工具协议、Tool Guard、受控目标目录、统一Evidence、审计和工具SSE基础已补齐；SELF指标/健康/构建版本及知识路径已实测，HTTP监控连接器本地契约测试通过。外部Prometheus/OAP/Loki实际联调、多轮自适应Graph与检查点恢复仍待完成。现有诊断为固定安全计划，不能称完整Agent Graph。数据库现为33表279字段24外键；阶段仍为I3推进中，I4核心业务尚未开始。见[工具说明](READONLY-TOOLS.md)。
+
+## SSE 回放保留配置
+
+心跳间隔可通过 ONCALL_SSE_HEARTBEAT_SECONDS 设置，默认 2 秒。ONCALL_SSE_REPLAY_TTL_SECONDS 默认 0，保留既有回放记录。采用正值时，后台分批清理超过保留期的终态会话历史事件，活动会话和终态报告仍可查询。旧连接如果已超出回放保留期，可以从诊断详情接口读取最终状态与报告。

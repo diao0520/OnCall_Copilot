@@ -1,5 +1,7 @@
 # I2 第一切片：Markdown知识库
 
+> 2026-11-16 更新：当前已扩展 MD/PDF/DOCX/TXT 入库，原 Markdown 限制为历史边界；最新接口、解析范围和限制见 [多格式入库](DOCUMENT-INGESTION.md)。
+
 本切片实现Markdown上传、版本、权限、异步切片、人工发布、失效过滤与可追溯关键词查询。未接入Embedding/Milvus，状态明确为CHUNKED而不是READY；indexKind=KEYWORD_V1、embeddingStatus=NOT_CONFIGURED。向量检索和Hybrid属于下一切片。
 
 ## 上传与元数据
@@ -13,6 +15,8 @@ POST /api/v1/knowledge/documents使用JSON上传，字段title、docType、servi
 上传返回202 data={docId,versionId,taskId}。重复内容在同服务/环境活跃文档中拒绝409。POST /documents/{id}/versions显式提交新版本及expectedVersion，主题元数据（包括服务、环境、可见性、标签和有效期）不可在新版接口中改变，仅替换正文；变更返回409，已有运行任务时拒绝。新版上传和切片不会自动覆盖activeVersionId，旧发布版本保持可用。相同正文版本拒绝409。
 
 后台任务为UPLOADED→PARSING→CHUNKING→CHUNKED，DRAFT默认不可正式检索。POST /documents/{id}/publish提交{versionId,expectedVersion}，仅允许已CHUNKED版本，人工审核后reviewStatus=PUBLISHED并原子切换activeVersionId。当前无向量索引，发布仅开启安全关键词路径。
+
+同一文档的内容状态、审核状态及向量任务各自持久化。`DocumentStatus` 管理内容准备（`UPLOADED → PARSING → CHUNKING → CHUNKED`，失败可显式重试，租约回收可恢复到解析）；`KnowledgeReviewStatus` 管理 `DRAFT/PUBLISHED`；导入任务以 `IngestionTaskStatus` 单独记录认领、完成及取消。`VectorIndexStatus` 管理每个索引配置的 `PENDING → EMBEDDING → INDEXING → READY`，认领令牌与有效租约保护处理过程。删除状态沿用 `DELETED`，当 `error_code` 为 `DELETE_PENDING` 时仍需清理外部索引。复盘知识另要求审核及向量 `READY` 通过后才切换可检索版本。
 
 DELETE /documents/{id}?expectedVersion=N立即逻辑删除、清空active并取消任务，不做物理清除。POST /documents/{id}/reindex {expectedVersion}仅重试最新FAILED版本；已成功切片版本不原地重写，要求显式上传新版，避免改变现有引用。该阶段原始正文和历史切片按权限保留，后续增加物理清理和保留策略。
 

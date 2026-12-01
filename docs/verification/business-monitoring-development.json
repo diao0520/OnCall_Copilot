@@ -1,0 +1,34 @@
+{
+  "validatedAt": "2026-11-13T09:02:27.112Z",
+  "scope": "受控HTTP业务指标接入与恢复采样",
+  "backend": {
+    "tests": 119,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "package": "PASS",
+    "log": ".local/business-monitoring-test.log"
+  },
+  "frontend": {
+    "build": "PASS",
+    "unitTests": 103,
+    "lint": "PASS",
+    "format": "PASS"
+  },
+  "realDemo": {
+    "httpAndJvmChecks": 18,
+    "result": "PASS"
+  },
+  "prometheus": {
+    "result": "BLOCKED",
+    "reason": "本地Prometheus包为空且缺少安装清单/二进制；官方发布包下载DNS解析失败",
+    "report": "http-monitoring-real-smoke.json"
+  },
+  "review": "PASS",
+  "externalBusinessEndpointProvided": false,
+  "productionBusinessValidated": false,
+  "skywalkingValidated": false,
+  "lokiValidated": false,
+  "automatedAlertIngestionValidated": false,
+  "coverageMeasuredThisRun": false
+}

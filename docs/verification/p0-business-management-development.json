@@ -1,0 +1,65 @@
+{
+  "date": "2026-11-16",
+  "scope": [
+    "持久化身份与用户范围",
+    "来源管理与协议配置",
+    "基础分级规则与版本快照",
+    "Owner路由与手动升级",
+    "Incident独立备注与追加更正",
+    "实际处置完整历史与旧数据基线"
+  ],
+  "backend": {
+    "command": "mvn -o -B -pl alert-service -am verify -Doncall.build.directory=target-p0-full",
+    "result": "PASS",
+    "tests": 503,
+    "passed": 495,
+    "skipped": 8,
+    "failures": 0,
+    "errors": 0,
+    "lineCoverage": {
+      "covered": 6599,
+      "missed": 750,
+      "ratio": 0.8979452986800925
+    },
+    "coverageGate": 0.8,
+    "skippedExternalChecks": [
+      "MySQL真实数据库可靠性",
+      "真实本地模型及显式启用的外部模型用例"
+    ],
+    "database": "H2 MySQL mode"
+  },
+  "frontend": {
+    "build": "PASS",
+    "lint": "PASS",
+    "vitest": {
+      "passed": 106
+    },
+    "playwright": {
+      "passed": 39,
+      "apiMode": "mocked via browser routes"
+    }
+  },
+  "schema": {
+    "businessTables": 57,
+    "columns": 548,
+    "foreignKeys": 50,
+    "migrations": "V26-V31"
+  },
+  "reviewFixes": [
+    "保持旧SkyWalking运行配置",
+    "来源归一化和入库事务锁",
+    "多实例账号bootstrap串行",
+    "管理写入锁后复核权限",
+    "可选告警字段不改变旧正文指纹"
+  ],
+  "limitations": [
+    "未执行生产MySQL迁移和真实来源/通知联调",
+    "此前已经被覆盖的历史正文无法追溯恢复；迁移仅保留当前正文基线",
+    "身份范围为services与environments集合的笛卡尔组合",
+    "新Owner路由版本从1开始，其他新管理资源版本从0开始"
+  ],
+  "logs": {
+    "backend": ".local/p0-full-verification.log",
+    "targeted": ".local/p0-regression.log"
+  }
+}

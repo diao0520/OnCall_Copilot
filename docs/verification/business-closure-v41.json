@@ -1,0 +1,171 @@
+{
+  "status": "PASS",
+  "validatedAt": "2026-11-21T15:12:36.0269373+08:00",
+  "mysql": {
+    "foreignKeys": 54,
+    "projectTables": 61,
+    "version": "8.0.12",
+    "flywayFrom": 35,
+    "flywayTo": 41,
+    "newMigrations": 6,
+    "columns": 591,
+    "reliabilityTestsPassed": 5
+  },
+  "closure": {
+    "status": "PASS",
+    "validatedAt": "2026-11-21T07:09:57.771Z",
+    "jarSha256": "ef6a246c9320ac9d56d7139944f0c43b5c0a90b0bd59a3faf754d523dc145893",
+    "workOrderStatus": "CLOSED",
+    "incidentStatus": "CLOSED",
+    "originalRecoveryResult": "FAIL",
+    "proofSamples": [
+      {
+        "evidenceId": "2a9f0e89-50f4-42a7-9b97-bdff2f8715a7",
+        "name": "HTTP_ERROR_RATIO",
+        "value": 0.17338709677419353,
+        "unit": "ratio",
+        "observedAt": "2026-11-21T07:08:27.385Z",
+        "origin": "REAL_REMOTE"
+      },
+      {
+        "evidenceId": "2c551db6-176f-494d-8d02-0ffb37d486cc",
+        "name": "HTTP_ERROR_RATIO",
+        "value": 0.5911428184027451,
+        "unit": "ratio",
+        "observedAt": "2026-11-21T07:08:57.385Z",
+        "origin": "REAL_REMOTE"
+      }
+    ],
+    "independentApproval": true,
+    "idempotencyVerified": true,
+    "postmortemAction": {
+      "itemId": "65bf4fc9-66c6-4cc6-a40c-261f40994c28",
+      "title": "补齐恢复检查覆盖",
+      "ownerId": "operator",
+      "dueDate": "2026-12-15",
+      "status": "OPEN"
+    },
+    "operations": {
+      "service": "oncall-demo-service",
+      "environment": "dev",
+      "incidents": 1,
+      "active": 0,
+      "closed": 1,
+      "acknowledgementSamples": 1,
+      "mttaSeconds": 0.950112,
+      "recoverySamples": 1,
+      "mttrSeconds": 35.904
+    },
+    "traceKinds": [
+      "POSTMORTEM_REVISION",
+      "POSTMORTEM",
+      "RECOVERY_OVERRIDE",
+      "ALERT_OUTBOX",
+      "DELIVERY",
+      "REQUEST",
+      "ALERT",
+      "RECOVERY_CHECK",
+      "WORK_ORDER",
+      "APPROVAL",
+      "NOTIFICATION"
+    ],
+    "notificationEnabled": false,
+    "cleanupComplete": true
+  },
+  "monitoring": {
+    "validatedAt": "2026-11-21T07:07:46.419Z",
+    "status": "PASS",
+    "realPrometheus": true,
+    "controlledDemo": true,
+    "productionBusiness": false,
+    "mock": false,
+    "scrapeIntervalSeconds": 1,
+    "rateWindowSeconds": 60,
+    "ports": {
+      "prometheus": 19092,
+      "demo": 18083
+    },
+    "notificationEnabled": false,
+    "formalDatabaseTouched": false,
+    "onCallConnectorValidated": true,
+    "automatedAlertIngestionValidated": false,
+    "skywalkingValidated": false,
+    "lokiValidated": false,
+    "noTrafficDoesNotClaimHealthy": true,
+    "normal": {
+      "HTTP_REQUEST_RATE": {
+        "value": 0.4948666666666667,
+        "observedAt": "2026-11-21T07:08:00.719Z",
+        "origin": "REAL_REMOTE",
+        "unit": "requests/s"
+      },
+      "HTTP_ERROR_RATIO": {
+        "value": 0,
+        "observedAt": "2026-11-21T07:08:00.733Z",
+        "origin": "REAL_REMOTE",
+        "unit": "ratio"
+      },
+      "HTTP_P99_LATENCY_MS": {
+        "value": 0.99,
+        "observedAt": "2026-11-21T07:08:00.748Z",
+        "origin": "REAL_REMOTE",
+        "unit": "ms"
+      }
+    },
+    "recovered": {
+      "HTTP_REQUEST_RATE": {
+        "value": 8.101694915254237,
+        "observedAt": "2026-11-21T07:09:57.799Z",
+        "origin": "REAL_REMOTE",
+        "unit": "requests/s"
+      },
+      "HTTP_ERROR_RATIO": {
+        "value": 0,
+        "observedAt": "2026-11-21T07:09:57.815Z",
+        "origin": "REAL_REMOTE",
+        "unit": "ratio"
+      },
+      "HTTP_P99_LATENCY_MS": {
+        "value": 0.99,
+        "observedAt": "2026-11-21T07:09:57.83Z",
+        "origin": "REAL_REMOTE",
+        "unit": "ms"
+      }
+    },
+    "environmentIsolationVerified": true,
+    "expressions": {
+      "HTTP_REQUEST_RATE": "sum(rate(http_server_requests_seconds_count{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\"}[1m]))",
+      "HTTP_ERROR_RATIO": "((sum(rate(http_server_requests_seconds_count{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\",status=~\"5..\"}[1m])) or (0 * sum(rate(http_server_requests_seconds_count{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\"}[1m])))) / sum(rate(http_server_requests_seconds_count{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\"}[1m]))) and (sum(rate(http_server_requests_seconds_count{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\"}[1m])) > 0)",
+      "HTTP_P99_LATENCY_MS": "1000 * histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\"}[1m])))"
+    },
+    "prometheusExecutableSha256": "ac39610df6a7a45face0a08476ac9ae85b1e13d82da891d33739dea448100eb4",
+    "cleanupComplete": true,
+    "finishedAt": "2026-11-21T07:09:57.98Z"
+  },
+  "sse": {
+    "status": "PASS",
+    "validatedAt": "2026-11-21T07:10:41.946Z",
+    "persistentHeartbeat": true,
+    "replayedTerminal": true,
+    "bearerLogoutClosedExistingStream": true,
+    "startedDuplicateSession": false,
+    "credentialInUrl": false
+  },
+  "regression": {
+    "frontendBuildPassed": true,
+    "frontendUnitPassed": 115,
+    "browserPassed": 49,
+    "backendPassed": 532,
+    "jacocoGatePassed": true,
+    "optionalSkipped": 8
+  },
+  "databaseCrossCheck": {
+    "preservedFailedRecoveryChecks": 1,
+    "closedWorkOrders": 1,
+    "openPostmortemActions": 1,
+    "independentApprovals": 1,
+    "closedIncidents": 1,
+    "notificationsSent": 0
+  },
+  "isolatedListenersClosed": true
+}

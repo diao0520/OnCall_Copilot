@@ -1,5 +1,7 @@
 # 可追溯检索与Hybrid RRF
 
+> 2026-11-16 更新：当前新增 BM25/SPARSE，HYBRID 使用 BM25 + Dense RRF，向量不可用时 HYBRID 降级为 BM25_V1；DENSE 仍降级 KEYWORD_V1。下文没有 BM25、Hybrid 仅关键词、统一降级关键词等描述为历史边界，以 [Sparse/BM25](SPARSE-BM25.md) 为准；[57 条评测](RAG-EVALUATION.md)。
+
 默认仅KEYWORD，向量适配器默认关闭。用户已选择先完成可配置代码、真实服务稍后接入，因此本轮没有加载真实模型或部署Milvus。
 
 ## 安全检索顺序

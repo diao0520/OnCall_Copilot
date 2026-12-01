@@ -60,3 +60,35 @@ Incident创建时同事务生成通知任务，企业微信发送与事务分离
 当前只实现告警Topic，其他PRD中的Incident/诊断/工单事件Topic仍需后续阶段接入；消息投递是至少一次，不能宣称网络端到端Exactly Once。
 
 开发脚本使用.build-dev构建输出，最终校验使用-Doncall.build.directory=.build-verification，避免与IDE默认target目录写入竞争。生产应用类只从同一构建的可执行包加载。
+
+## 请求关联与消费指标
+
+告警首次写入 Outbox 时登记请求关联 ID。应用将它随 RocketMQ 信封发布，聚合按账本登记值恢复日志上下文，通知任务持久化该值并继续使用。历史任务或信封可以缺少该字段。隔离验证可用 DEBUG 日志按同一 ID 检查接入、Broker 发布、聚合提交和通知处理。
+
+Prometheus 指标 oncall_mq_consume_attempts_total 区分处理成功、幂等重放、隔离和重试。失败计数按固定的 quarantined / retry 分类，消费延迟包含业务写入和事务提交。一个事件可能经历多次尝试，按尝试计的失败占比需要与 PRD 按应处理消息的成功率分开看。oncall_incident_aggregation_latency_seconds 从告警持久化时间计到首次有效聚合事务提交。
+
+## Outbox 可观测指标
+
+Prometheus 通过 `GET /actuator/prometheus` 抓取，接口要求管理员认证。每条指标以 `outbox="alert"` 或 `outbox="ticket"` 标明队列。积压与年龄默认每 15 秒采样一次，可用 `oncall.outbox.metrics-refresh-ms` 调整。一次采样读取每张账本的记录数和最早创建时间，抓取请求直接读取内存结果。
+
+| 指标 | 口径 |
+| --- | --- |
+| `oncall_outbox_backlog` | `PENDING` 和 `PUBLISHING`，工单额外计入 `NEW`。包括退避和租约中的记录，排除 `PUBLISHED` 与 `DLQ`。 |
+| `oncall_outbox_oldest_pending_age_seconds` | 上述记录中最早创建时间到当前时间的秒数。空队列为 0，采样失败时两项为 `NaN`。 |
+| `oncall_outbox_publish_attempts_total` | 完成的传输调用次数，`outcome="success"` 或 `"failure"`。每次重试独立计数，认领跳过和确认后的账本写入失败不计入发布失败。 |
+
+共享数据库的应用副本以 `max by (outbox)` 读取积压与年龄。发布计数按实例累加。以下 PromQL 得到最近 5 分钟的发布失败比率（0–1），窗口内无尝试时没有结果。
+
+```promql
+(
+  sum by (outbox) (rate(oncall_outbox_publish_attempts_total{outcome="failure"}[5m]))
+  /
+  sum by (outbox) (rate(oncall_outbox_publish_attempts_total[5m]))
+)
+and on (outbox)
+(
+  sum by (outbox) (rate(oncall_outbox_publish_attempts_total[5m])) > 0
+)
+```
+
+发布失败率用于排查应用到 Broker（本地模式为本地传输）的异常。PRD NFR-008 的 MQ 消费成功率仍按消费结果单独统计。

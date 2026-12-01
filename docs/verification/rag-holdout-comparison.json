@@ -1,0 +1,1422 @@
+{
+  "status": "PASS",
+  "validatedAt": "2026-11-19T13:07:22.077Z",
+  "corpus": "oncall-rag-v1",
+  "documents": 25,
+  "questions": 20,
+  "embeddingModel": "qwen3-embedding:0.6b",
+  "vectorStore": "Milvus",
+  "k": 5,
+  "depthUnit": "去重后的前五条切片文档",
+  "latency": "预热后端到端串行 HTTP，每题轮换策略顺序",
+  "generationQuality": "NOT_EVALUATED",
+  "byStrategy": {
+    "BM25": {
+      "overall": {
+        "answerable": 16,
+        "noEvidence": 4,
+        "recallAt5": 0.65625,
+        "mrrAt5": 0.6875,
+        "ndcgAt5": 0.6313313178399557,
+        "noEvidenceEmptyRate": 0.25,
+        "latencyMs": {
+          "p50": 71.97630000000208,
+          "p95": 80.80079999999725,
+          "max": 81.41670000000158
+        }
+      },
+      "byStratum": {
+        "paraphrase": {
+          "answerable": 6,
+          "noEvidence": 0,
+          "recallAt5": 0.5,
+          "mrrAt5": 0.5,
+          "ndcgAt5": 0.5,
+          "noEvidenceEmptyRate": null,
+          "latencyMs": {
+            "p50": 73.47630000000208,
+            "p95": 80.80079999999725,
+            "max": 80.80079999999725
+          }
+        },
+        "composition": {
+          "answerable": 5,
+          "noEvidence": 0,
+          "recallAt5": 0.7,
+          "mrrAt5": 1,
+          "ndcgAt5": 0.7678883156592751,
+          "noEvidenceEmptyRate": null,
+          "latencyMs": {
+            "p50": 71.2152999999962,
+            "p95": 79.84440000000177,
+            "max": 79.84440000000177
+          }
+        },
+        "hard_negative": {
+          "answerable": 5,
+          "noEvidence": 0,
+          "recallAt5": 0.8,
+          "mrrAt5": 0.6,
+          "ndcgAt5": 0.6523719014285831,
+          "noEvidenceEmptyRate": null,
+          "latencyMs": {
+            "p50": 77.70630000000529,
+            "p95": 81.41670000000158,
+            "max": 81.41670000000158
+          }
+        },
+        "no_evidence": {
+          "answerable": 0,
+          "noEvidence": 4,
+          "recallAt5": null,
+          "mrrAt5": null,
+          "ndcgAt5": null,
+          "noEvidenceEmptyRate": 0.25,
+          "latencyMs": {
+            "p50": 70.3660000000018,
+            "p95": 78.69470000000001,
+            "max": 78.69470000000001
+          }
+        }
+      }
+    },
+    "DENSE": {
+      "overall": {
+        "answerable": 16,
+        "noEvidence": 4,
+        "recallAt5": 1,
+        "mrrAt5": 0.96875,
+        "ndcgAt5": 0.9642416161286059,
+        "noEvidenceEmptyRate": 0,
+        "latencyMs": {
+          "p50": 199.99079999999958,
+          "p95": 232.31259999999747,
+          "max": 233.64890000000014
+        }
+      },
+      "byStratum": {
+        "paraphrase": {
+          "answerable": 6,
+          "noEvidence": 0,
+          "recallAt5": 1,
+          "mrrAt5": 1,
+          "ndcgAt5": 1,
+          "noEvidenceEmptyRate": null,
+          "latencyMs": {
+            "p50": 188.63760000000184,
+            "p95": 207.75769999999466,
+            "max": 207.75769999999466
+          }
+        },
+        "composition": {
+          "answerable": 5,
+          "noEvidence": 0,
+          "recallAt5": 1,
+          "mrrAt5": 1,
+          "ndcgAt5": 0.9593872208972474,
+          "noEvidenceEmptyRate": null,
+          "latencyMs": {
+            "p50": 199.99079999999958,
+            "p95": 233.64890000000014,
+            "max": 233.64890000000014
+          }
+        },
+        "hard_negative": {
+          "answerable": 5,
+          "noEvidence": 0,
+          "recallAt5": 1,
+          "mrrAt5": 0.9,
+          "ndcgAt5": 0.9261859507142916,
+          "noEvidenceEmptyRate": null,
+          "latencyMs": {
+            "p50": 211.92819999999483,
+            "p95": 223.3298000000068,
+            "max": 223.3298000000068
+          }
+        },
+        "no_evidence": {
+          "answerable": 0,
+          "noEvidence": 4,
+          "recallAt5": null,
+          "mrrAt5": null,
+          "ndcgAt5": null,
+          "noEvidenceEmptyRate": 0,
+          "latencyMs": {
+            "p50": 160.0315999999948,
+            "p95": 226.5103999999992,
+            "max": 226.5103999999992
+          }
+        }
+      }
+    },
+    "HYBRID": {
+      "overall": {
+        "answerable": 16,
+        "noEvidence": 4,
+        "recallAt5": 1,
+        "mrrAt5": 0.9375,
+        "ndcgAt5": 0.941174725726822,
+        "noEvidenceEmptyRate": 0,
+        "latencyMs": {
+          "p50": 197.98689999999624,
+          "p95": 233.63589999999385,
+          "max": 244.54209999999875
+        }
+      },
+      "byStratum": {
+        "paraphrase": {
+          "answerable": 6,
+          "noEvidence": 0,
+          "recallAt5": 1,
+          "mrrAt5": 1,
+          "ndcgAt5": 1,
+          "noEvidenceEmptyRate": null,
+          "latencyMs": {
+            "p50": 195.0112999999983,
+            "p95": 205.42169999999896,
+            "max": 205.42169999999896
+          }
+        },
+        "composition": {
+          "answerable": 5,
+          "noEvidence": 0,
+          "recallAt5": 1,
+          "mrrAt5": 1,
+          "ndcgAt5": 0.9593872208972474,
+          "noEvidenceEmptyRate": null,
+          "latencyMs": {
+            "p50": 197.98689999999624,
+            "p95": 244.54209999999875,
+            "max": 244.54209999999875
+          }
+        },
+        "hard_negative": {
+          "answerable": 5,
+          "noEvidence": 0,
+          "recallAt5": 1,
+          "mrrAt5": 0.8,
+          "ndcgAt5": 0.8523719014285831,
+          "noEvidenceEmptyRate": null,
+          "latencyMs": {
+            "p50": 219.6967999999979,
+            "p95": 233.63589999999385,
+            "max": 233.63589999999385
+          }
+        },
+        "no_evidence": {
+          "answerable": 0,
+          "noEvidence": 4,
+          "recallAt5": null,
+          "mrrAt5": null,
+          "ndcgAt5": null,
+          "noEvidenceEmptyRate": 0,
+          "latencyMs": {
+            "p50": 164.06909999999334,
+            "p95": 218.13500000000204,
+            "max": 218.13500000000204
+          }
+        }
+      }
+    }
+  },
+  "versionChecks": {
+    "BM25": {
+      "draftExcluded": true,
+      "newVersionReturned": true,
+      "displacedVersionExcluded": true
+    },
+    "DENSE": {
+      "draftExcluded": true,
+      "newVersionReturned": true,
+      "displacedVersionExcluded": true
+    },
+    "HYBRID": {
+      "draftExcluded": true,
+      "newVersionReturned": true,
+      "displacedVersionExcluded": true
+    }
+  },
+  "rows": [
+    {
+      "id": "holdout-001",
+      "stratum": "paraphrase",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "mysql-pool"
+      ],
+      "retrievedDocIds": [],
+      "latencyMs": 73.47630000000208,
+      "metrics": {
+        "recallAt5": 0,
+        "reciprocalRank": 0,
+        "ndcgAt5": 0
+      }
+    },
+    {
+      "id": "holdout-001",
+      "stratum": "paraphrase",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "mysql-pool"
+      ],
+      "retrievedDocIds": [
+        "mysql-pool",
+        "rate-limit",
+        "mq-backlog",
+        "redis-memory",
+        "prom-p99"
+      ],
+      "latencyMs": 197.68589999999676,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-001",
+      "stratum": "paraphrase",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "mysql-pool"
+      ],
+      "retrievedDocIds": [
+        "mysql-pool",
+        "rate-limit",
+        "mq-backlog",
+        "redis-memory",
+        "prom-p99"
+      ],
+      "latencyMs": 201.61759999999776,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-002",
+      "stratum": "paraphrase",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "k8s-oom"
+      ],
+      "retrievedDocIds": [
+        "k8s-oom",
+        "redis-memory",
+        "k8s-crash",
+        "jvm-thread",
+        "jvm-gc"
+      ],
+      "latencyMs": 180.62049999999726,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-002",
+      "stratum": "paraphrase",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "k8s-oom"
+      ],
+      "retrievedDocIds": [
+        "k8s-oom",
+        "redis-memory",
+        "k8s-crash",
+        "jvm-thread",
+        "jvm-gc"
+      ],
+      "latencyMs": 195.0112999999983,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-002",
+      "stratum": "paraphrase",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "k8s-oom"
+      ],
+      "retrievedDocIds": [
+        "k8s-oom"
+      ],
+      "latencyMs": 76.67790000000241,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-003",
+      "stratum": "paraphrase",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "tls-expired"
+      ],
+      "retrievedDocIds": [
+        "tls-expired",
+        "dns-failure",
+        "clock-skew",
+        "http-504",
+        "http-502"
+      ],
+      "latencyMs": 194.29460000000108,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-003",
+      "stratum": "paraphrase",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "tls-expired"
+      ],
+      "retrievedDocIds": [],
+      "latencyMs": 75.7722999999969,
+      "metrics": {
+        "recallAt5": 0,
+        "reciprocalRank": 0,
+        "ndcgAt5": 0
+      }
+    },
+    {
+      "id": "holdout-003",
+      "stratum": "paraphrase",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "tls-expired"
+      ],
+      "retrievedDocIds": [
+        "tls-expired",
+        "dns-failure",
+        "clock-skew",
+        "http-504",
+        "http-502"
+      ],
+      "latencyMs": 188.63760000000184,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-004",
+      "stratum": "paraphrase",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "jvm-gc"
+      ],
+      "retrievedDocIds": [],
+      "latencyMs": 64.1056000000026,
+      "metrics": {
+        "recallAt5": 0,
+        "reciprocalRank": 0,
+        "ndcgAt5": 0
+      }
+    },
+    {
+      "id": "holdout-004",
+      "stratum": "paraphrase",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "jvm-gc"
+      ],
+      "retrievedDocIds": [
+        "jvm-gc",
+        "prom-p99",
+        "redis-memory",
+        "k8s-oom",
+        "mysql-pool"
+      ],
+      "latencyMs": 187.20620000000054,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-004",
+      "stratum": "paraphrase",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "jvm-gc"
+      ],
+      "retrievedDocIds": [
+        "jvm-gc",
+        "prom-p99",
+        "redis-memory",
+        "k8s-oom",
+        "mysql-pool"
+      ],
+      "latencyMs": 181.80559999999969,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-005",
+      "stratum": "paraphrase",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "mysql-deadlock"
+      ],
+      "retrievedDocIds": [
+        "mysql-deadlock",
+        "mq-duplicate",
+        "mq-backlog",
+        "rate-limit",
+        "mysql-pool"
+      ],
+      "latencyMs": 203.84279999999853,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-005",
+      "stratum": "paraphrase",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "mysql-deadlock"
+      ],
+      "retrievedDocIds": [
+        "mysql-deadlock",
+        "mysql-pool",
+        "mq-duplicate",
+        "mq-backlog",
+        "rate-limit"
+      ],
+      "latencyMs": 205.42169999999896,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-005",
+      "stratum": "paraphrase",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "mysql-deadlock"
+      ],
+      "retrievedDocIds": [
+        "mysql-deadlock",
+        "mysql-pool"
+      ],
+      "latencyMs": 80.80079999999725,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-006",
+      "stratum": "paraphrase",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "rate-limit"
+      ],
+      "retrievedDocIds": [
+        "rate-limit",
+        "jvm-thread",
+        "mq-backlog",
+        "http-504",
+        "prom-rate"
+      ],
+      "latencyMs": 196.50569999999425,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-006",
+      "stratum": "paraphrase",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "rate-limit"
+      ],
+      "retrievedDocIds": [
+        "rate-limit"
+      ],
+      "latencyMs": 64.05580000000191,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-006",
+      "stratum": "paraphrase",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "rate-limit"
+      ],
+      "retrievedDocIds": [
+        "rate-limit",
+        "jvm-thread",
+        "mq-backlog",
+        "http-504",
+        "prom-rate"
+      ],
+      "latencyMs": 207.75769999999466,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-007",
+      "stratum": "composition",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "http-504",
+        "mysql-pool"
+      ],
+      "retrievedDocIds": [
+        "http-504",
+        "http-502"
+      ],
+      "latencyMs": 71.97630000000208,
+      "metrics": {
+        "recallAt5": 0.5,
+        "reciprocalRank": 1,
+        "ndcgAt5": 0.6131471927654584
+      }
+    },
+    {
+      "id": "holdout-007",
+      "stratum": "composition",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "http-504",
+        "mysql-pool"
+      ],
+      "retrievedDocIds": [
+        "http-504",
+        "http-502",
+        "rate-limit",
+        "mysql-pool",
+        "prom-p99"
+      ],
+      "latencyMs": 188.66560000000027,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 0.8772153153380493
+      }
+    },
+    {
+      "id": "holdout-007",
+      "stratum": "composition",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "http-504",
+        "mysql-pool"
+      ],
+      "retrievedDocIds": [
+        "http-504",
+        "http-502",
+        "rate-limit",
+        "mysql-pool",
+        "prom-p99"
+      ],
+      "latencyMs": 195.19600000000355,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 0.8772153153380493
+      }
+    },
+    {
+      "id": "holdout-008",
+      "stratum": "composition",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "mq-backlog",
+        "mq-duplicate"
+      ],
+      "retrievedDocIds": [
+        "mq-duplicate",
+        "mq-backlog",
+        "prom-rate",
+        "rate-limit",
+        "redis-memory"
+      ],
+      "latencyMs": 199.99079999999958,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-008",
+      "stratum": "composition",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "mq-backlog",
+        "mq-duplicate"
+      ],
+      "retrievedDocIds": [
+        "mq-duplicate",
+        "mq-backlog",
+        "prom-rate",
+        "rate-limit",
+        "redis-memory"
+      ],
+      "latencyMs": 192.6489999999976,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-008",
+      "stratum": "composition",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "mq-backlog",
+        "mq-duplicate"
+      ],
+      "retrievedDocIds": [
+        "mq-duplicate",
+        "mq-backlog"
+      ],
+      "latencyMs": 71.2152999999962,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-009",
+      "stratum": "composition",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "prom-p99",
+        "deploy-rollback"
+      ],
+      "retrievedDocIds": [
+        "prom-p99",
+        "prom-rate",
+        "deploy-rollback",
+        "jvm-gc",
+        "mq-backlog"
+      ],
+      "latencyMs": 223.3940999999977,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 0.9197207891481876
+      }
+    },
+    {
+      "id": "holdout-009",
+      "stratum": "composition",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "prom-p99",
+        "deploy-rollback"
+      ],
+      "retrievedDocIds": [
+        "prom-p99",
+        "prom-rate"
+      ],
+      "latencyMs": 68.99700000000303,
+      "metrics": {
+        "recallAt5": 0.5,
+        "reciprocalRank": 1,
+        "ndcgAt5": 0.6131471927654584
+      }
+    },
+    {
+      "id": "holdout-009",
+      "stratum": "composition",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "prom-p99",
+        "deploy-rollback"
+      ],
+      "retrievedDocIds": [
+        "prom-p99",
+        "prom-rate",
+        "deploy-rollback",
+        "jvm-gc",
+        "mq-backlog"
+      ],
+      "latencyMs": 233.64890000000014,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 0.9197207891481876
+      }
+    },
+    {
+      "id": "holdout-010",
+      "stratum": "composition",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "vector-dimension",
+        "rag-permissions"
+      ],
+      "retrievedDocIds": [
+        "vector-dimension"
+      ],
+      "latencyMs": 64.05159999999887,
+      "metrics": {
+        "recallAt5": 0.5,
+        "reciprocalRank": 1,
+        "ndcgAt5": 0.6131471927654584
+      }
+    },
+    {
+      "id": "holdout-010",
+      "stratum": "composition",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "vector-dimension",
+        "rag-permissions"
+      ],
+      "retrievedDocIds": [
+        "vector-dimension",
+        "rag-permissions",
+        "deploy-rollback",
+        "mq-backlog",
+        "redis-memory"
+      ],
+      "latencyMs": 232.31259999999747,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-010",
+      "stratum": "composition",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "vector-dimension",
+        "rag-permissions"
+      ],
+      "retrievedDocIds": [
+        "vector-dimension",
+        "rag-permissions",
+        "deploy-rollback",
+        "mq-backlog",
+        "redis-memory"
+      ],
+      "latencyMs": 244.54209999999875,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-011",
+      "stratum": "composition",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "k8s-pending",
+        "k8s-crash"
+      ],
+      "retrievedDocIds": [
+        "k8s-pending",
+        "k8s-crash",
+        "k8s-oom",
+        "deploy-rollback",
+        "jvm-gc"
+      ],
+      "latencyMs": 195.00800000000163,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-011",
+      "stratum": "composition",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "k8s-pending",
+        "k8s-crash"
+      ],
+      "retrievedDocIds": [
+        "k8s-pending",
+        "k8s-crash",
+        "k8s-oom",
+        "prom-rate",
+        "deploy-rollback"
+      ],
+      "latencyMs": 197.98689999999624,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-011",
+      "stratum": "composition",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "k8s-pending",
+        "k8s-crash"
+      ],
+      "retrievedDocIds": [
+        "k8s-pending",
+        "k8s-crash",
+        "k8s-oom",
+        "mysql-pool",
+        "prom-rate"
+      ],
+      "latencyMs": 79.84440000000177,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-012",
+      "stratum": "hard_negative",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "redis-hotkey"
+      ],
+      "retrievedDocIds": [
+        "redis-memory",
+        "redis-hotkey",
+        "k8s-pending",
+        "k8s-oom",
+        "mq-backlog"
+      ],
+      "latencyMs": 232.16079999999783,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 0.5,
+        "ndcgAt5": 0.6309297535714575
+      }
+    },
+    {
+      "id": "holdout-012",
+      "stratum": "hard_negative",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "redis-hotkey"
+      ],
+      "retrievedDocIds": [
+        "redis-memory",
+        "redis-hotkey",
+        "k8s-pending"
+      ],
+      "latencyMs": 80.05600000000413,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 0.5,
+        "ndcgAt5": 0.6309297535714575
+      }
+    },
+    {
+      "id": "holdout-012",
+      "stratum": "hard_negative",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "redis-hotkey"
+      ],
+      "retrievedDocIds": [
+        "redis-memory",
+        "redis-hotkey",
+        "k8s-oom",
+        "mq-backlog",
+        "prom-p99"
+      ],
+      "latencyMs": 223.3298000000068,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 0.5,
+        "ndcgAt5": 0.6309297535714575
+      }
+    },
+    {
+      "id": "holdout-013",
+      "stratum": "hard_negative",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "http-502"
+      ],
+      "retrievedDocIds": [
+        "http-502",
+        "http-504",
+        "prom-rate",
+        "mysql-pool"
+      ],
+      "latencyMs": 81.41670000000158,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-013",
+      "stratum": "hard_negative",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "http-502"
+      ],
+      "retrievedDocIds": [
+        "http-502",
+        "http-504",
+        "rate-limit",
+        "tls-expired",
+        "prom-rate"
+      ],
+      "latencyMs": 213.73050000000512,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-013",
+      "stratum": "hard_negative",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "http-502"
+      ],
+      "retrievedDocIds": [
+        "http-502",
+        "http-504",
+        "prom-rate",
+        "mysql-pool",
+        "rate-limit"
+      ],
+      "latencyMs": 207.25600000000122,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-014",
+      "stratum": "hard_negative",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "mq-duplicate"
+      ],
+      "retrievedDocIds": [
+        "mq-duplicate",
+        "mq-backlog",
+        "prom-rate",
+        "redis-memory",
+        "deploy-rollback"
+      ],
+      "latencyMs": 206.66100000000006,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-014",
+      "stratum": "hard_negative",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "mq-duplicate"
+      ],
+      "retrievedDocIds": [
+        "mq-duplicate",
+        "mq-backlog",
+        "prom-rate",
+        "redis-memory",
+        "deploy-rollback"
+      ],
+      "latencyMs": 203.88229999999749,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-014",
+      "stratum": "hard_negative",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "mq-duplicate"
+      ],
+      "retrievedDocIds": [
+        "mq-duplicate",
+        "mq-backlog"
+      ],
+      "latencyMs": 77.70630000000529,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-015",
+      "stratum": "hard_negative",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "jvm-thread"
+      ],
+      "retrievedDocIds": [
+        "jvm-thread",
+        "jvm-gc",
+        "mq-backlog",
+        "mysql-pool",
+        "k8s-pending"
+      ],
+      "latencyMs": 233.63589999999385,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-015",
+      "stratum": "hard_negative",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "jvm-thread"
+      ],
+      "retrievedDocIds": [
+        "jvm-gc",
+        "jvm-thread"
+      ],
+      "latencyMs": 66.09560000000056,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 0.5,
+        "ndcgAt5": 0.6309297535714575
+      }
+    },
+    {
+      "id": "holdout-015",
+      "stratum": "hard_negative",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "jvm-thread"
+      ],
+      "retrievedDocIds": [
+        "jvm-thread",
+        "jvm-gc",
+        "mq-backlog",
+        "mysql-pool",
+        "k8s-pending"
+      ],
+      "latencyMs": 211.92819999999483,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-016",
+      "stratum": "hard_negative",
+      "strategy": "BM25",
+      "relevantDocIds": [
+        "prom-rate"
+      ],
+      "retrievedDocIds": [
+        "prom-p99"
+      ],
+      "latencyMs": 62.79649999999674,
+      "metrics": {
+        "recallAt5": 0,
+        "reciprocalRank": 0,
+        "ndcgAt5": 0
+      }
+    },
+    {
+      "id": "holdout-016",
+      "stratum": "hard_negative",
+      "strategy": "DENSE",
+      "relevantDocIds": [
+        "prom-rate"
+      ],
+      "retrievedDocIds": [
+        "prom-rate",
+        "prom-p99",
+        "rate-limit",
+        "k8s-crash",
+        "mq-backlog"
+      ],
+      "latencyMs": 211.05890000000363,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 1,
+        "ndcgAt5": 1
+      }
+    },
+    {
+      "id": "holdout-016",
+      "stratum": "hard_negative",
+      "strategy": "HYBRID",
+      "relevantDocIds": [
+        "prom-rate"
+      ],
+      "retrievedDocIds": [
+        "prom-p99",
+        "prom-rate",
+        "rate-limit",
+        "k8s-crash",
+        "mq-backlog"
+      ],
+      "latencyMs": 219.6967999999979,
+      "metrics": {
+        "recallAt5": 1,
+        "reciprocalRank": 0.5,
+        "ndcgAt5": 0.6309297535714575
+      }
+    },
+    {
+      "id": "holdout-017",
+      "stratum": "no_evidence",
+      "strategy": "DENSE",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "mysql-pool",
+        "mysql-deadlock",
+        "redis-memory",
+        "rate-limit",
+        "http-504"
+      ],
+      "latencyMs": 226.5103999999992,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-017",
+      "stratum": "no_evidence",
+      "strategy": "HYBRID",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "mysql-pool",
+        "mysql-deadlock",
+        "redis-memory",
+        "rate-limit",
+        "http-504"
+      ],
+      "latencyMs": 218.13500000000204,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-017",
+      "stratum": "no_evidence",
+      "strategy": "BM25",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "mysql-pool",
+        "mysql-deadlock"
+      ],
+      "latencyMs": 78.69470000000001,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-018",
+      "stratum": "no_evidence",
+      "strategy": "HYBRID",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "tls-expired",
+        "prom-rate",
+        "dns-failure",
+        "k8s-oom",
+        "k8s-crash"
+      ],
+      "latencyMs": 158.98519999999553,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-018",
+      "stratum": "no_evidence",
+      "strategy": "BM25",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "tls-expired"
+      ],
+      "latencyMs": 74.46330000000307,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-018",
+      "stratum": "no_evidence",
+      "strategy": "DENSE",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "tls-expired",
+        "prom-rate",
+        "dns-failure",
+        "k8s-oom",
+        "k8s-crash"
+      ],
+      "latencyMs": 160.0315999999948,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-019",
+      "stratum": "no_evidence",
+      "strategy": "BM25",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "mq-duplicate",
+        "mq-backlog"
+      ],
+      "latencyMs": 70.3660000000018,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-019",
+      "stratum": "no_evidence",
+      "strategy": "DENSE",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "mq-duplicate",
+        "mq-backlog",
+        "rate-limit",
+        "prom-rate",
+        "prom-p99"
+      ],
+      "latencyMs": 166.96910000000207,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-019",
+      "stratum": "no_evidence",
+      "strategy": "HYBRID",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "mq-duplicate",
+        "mq-backlog",
+        "rate-limit",
+        "prom-rate",
+        "prom-p99"
+      ],
+      "latencyMs": 164.06909999999334,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-020",
+      "stratum": "no_evidence",
+      "strategy": "DENSE",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "prom-p99",
+        "prom-rate",
+        "mq-backlog",
+        "rate-limit",
+        "mq-duplicate"
+      ],
+      "latencyMs": 158.99289999999746,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-020",
+      "stratum": "no_evidence",
+      "strategy": "HYBRID",
+      "relevantDocIds": [],
+      "retrievedDocIds": [
+        "prom-p99",
+        "prom-rate",
+        "mq-backlog",
+        "rate-limit",
+        "mq-duplicate"
+      ],
+      "latencyMs": 170.5731999999989,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    },
+    {
+      "id": "holdout-020",
+      "stratum": "no_evidence",
+      "strategy": "BM25",
+      "relevantDocIds": [],
+      "retrievedDocIds": [],
+      "latencyMs": 68.52409999999509,
+      "metrics": {
+        "recallAt5": null,
+        "reciprocalRank": null,
+        "ndcgAt5": null
+      }
+    }
+  ],
+  "cleanupComplete": true
+}

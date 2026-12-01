@@ -1,6 +1,10 @@
 # 告警链路架构
 
-当前是Maven两个模块、一个Spring应用部署进程，按接入、Incident、消息、通知逻辑分层。oncall-common仅保留稳定API协议和基础错误，不共享业务Repository。RocketMQ按真实网络发布/消费；服务拆分和Gateway/Nacos属于后续工作。
+当前是Maven两个模块、一个Spring应用部署进程，按接入、Incident、消息、通知逻辑分层。oncall-common仅保留稳定API协议和基础错误，不共享业务Repository。RocketMQ按真实网络发布/消费。
+
+当前采用单体单库。[ADR-0001](ADR/0001-architecture-style.md)提议按模块化单体演进，Gateway、Nacos、Seata 的长期范围待评审确认。模块划分和执行顺序分别见 [目标架构](ARCHITECTURE-TARGET.md) 与 [重构计划](ARCHITECTURE-REFACTOR-PLAN.md)。
+
+数据访问保留 Spring `JdbcTemplate` 与手写 SQL，不引入 ORM，理由与替代方案见 [ADR-0002](ADR/0002-data-access-technology.md)；由此带来的写法约束见 [架构目标 §8.4](ARCHITECTURE-TARGET.md#84-数据访问规则adr-0002-的执行者)。
 
 ~~~mermaid
 flowchart LR
@@ -33,7 +37,7 @@ Outbox认领使用短事务和claim_token/lease_until，网络发送在事务外
 
 ## 数据库与迁移
 
-本机phpStudy MySQL8.0.12全局默认MyISAM，项目不改全局配置。mysql profile把连接SESSION默认设为InnoDB和UTC。V1公共迁移原文保留；V2为MySQL专属引擎和外键修复；V3加入消息租约与消费组唯一键；V4加入通知任务/频道门禁；V5加入SkyWalking来源和可靠性审计。当前17张表均InnoDB、8个外键。
+本机phpStudy MySQL8.0.12全局默认MyISAM，项目不改全局配置。mysql profile把连接SESSION默认设为InnoDB和UTC。迁移分两个目录：`db/migration/common/`（26 个文件，承载全部建表与结构变更）与 `db/migration/mysql/`（23 个文件，只做引擎、外键、注释与 CHECK 增强，不建表），合计 49 个迁移文件、声明 70 张表、67 个外键，版本号最高 V51；本机 `oncall` 库已应用到 V35，业务表 59 张（V36 起的 11 张尚未在本机应用）。
 
 MySQL DDL隐式提交，失败可能部分完成。V4实际曾在时区边界种子失败，核对新建空表后仅修复失败登记，改用安全日期及可恢复DDL；不修改成功迁移校验和，不自动删除业务数据或盲目repair。
 

@@ -1,0 +1,44 @@
+{
+  "date": "2026-11-16",
+  "scope": [
+    "来源和规则管理、规则预览与配置审计API",
+    "Owner路由授权及失效兜底",
+    "账号级角色/操作权限与短期会话、锁定、解锁、撤销",
+    "独立备注追加、更正、分页和幂等隔离"
+  ],
+  "backend": {
+    "verify": "PASS",
+    "counts": {
+      "tests": 516,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 8,
+      "passed": 508
+    },
+    "lineCoveragePercent": 90.04,
+    "managementLineCoveragePercent": 87.79,
+    "log": ".local/business-completion-verify.log"
+  },
+  "frontend": {
+    "typecheck": "PASS",
+    "lint": "PASS",
+    "build": "PASS",
+    "unitTestsPassed": 109,
+    "browserFullSuitePassed": 43,
+    "managementFinalSuitePassed": 11,
+    "note": "完整43项后追加账号解锁用例，管理11项复验覆盖第44个用例；未重复全部44项。",
+    "coverageNote": "现有覆盖率配置只统计api/diagnosis/tools，不能当作本轮全部Vue界面覆盖率。"
+  },
+  "migrations": [
+    "V32__account_action_permissions.sql",
+    "V34__auth_sessions.sql",
+    "V35__auth_sessions_require_innodb.sql"
+  ],
+  "boundaries": [
+    "后端开发验证使用H2 MySQL模式，未执行真实MySQL升级",
+    "浏览器e2e使用模拟API",
+    "规则预览与审计仅提供API",
+    "组织树/团队、多角色组合及每来源独立密钥尚未实现，不能宣称原始PRD完整RBAC完成",
+    "保留脚本Basic认证兼容；撤销会话针对Bearer，禁用和改密作用于两种认证"
+  ]
+}

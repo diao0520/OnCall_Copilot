@@ -1,0 +1,87 @@
+{
+  "acceptedAt": "2026-11-07T08:11:20.352Z",
+  "releaseScope": "Existing local feature slices, not complete PRD or production NFR",
+  "backend": {
+    "tests": 474,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "frontend": {
+    "unitTests": 103,
+    "mockedBrowserTests": 33,
+    "typecheck": true,
+    "lint": true,
+    "build": true
+  },
+  "jarSha256": "7e97387736ad26c1d50728b81b02fd0e368e376dbe7c560b14919f8f49be7e21",
+  "runtime": {
+    "backend": {
+      "url": "http://127.0.0.1:8080",
+      "processId": 29324,
+      "profile": "mysql",
+      "owned": true
+    },
+    "frontend": {
+      "url": "http://127.0.0.1:5173",
+      "processId": 42644,
+      "mode": "built-dist-preview",
+      "owned": true
+    },
+    "health": "UP",
+    "rocketMqConsumerStarted": true
+  },
+  "configuration": {
+    "notificationEnabled": true,
+    "toolsEnabled": true,
+    "adaptiveEnabled": false
+  },
+  "database": {
+    "version": "25",
+    "projectTables": 50,
+    "columns": 473,
+    "foreignKeys": 47
+  },
+  "realAcceptance": {
+    "adaptiveRunId": "bfeee34b6ad74981a62aa262b74ccfc6",
+    "diagnosisStatus": "PARTIAL",
+    "postmortemRunId": "4b29f12cdd83437bb65da8eba47b122c",
+    "realEmbedding": true,
+    "realMilvus": true,
+    "mockMonitoring": true,
+    "cleanupComplete": true
+  },
+  "runtimeReadOnly": {
+    "checkedAt": "2026-11-07T08:08:47.461Z",
+    "frontend": "http://127.0.0.1:5173",
+    "checks": {
+      "/actuator/health": 200,
+      "/api/v1/auth/me": 200,
+      "/api/v1/incidents?page=1&size=20": 200,
+      "/api/v1/ticket-capabilities": 200,
+      "/api/v1/recovery-rules?service=order-service&environment=dev": 200
+    },
+    "unauthenticatedStatus": 401,
+    "servedDistMatches": true,
+    "browser": {
+      "login": true,
+      "detailTabs": true,
+      "pageErrors": 0
+    }
+  },
+  "notificationLedgerBefore": "SENT=1,SUPPRESSED=10",
+  "notificationLedgerAfter": "SENT\t1\r\nSUPPRESSED\t10",
+  "additionalNotificationsSent": 0,
+  "backup": {
+    "oldJar": ".local/release/previous-runtime.jar",
+    "database": ".local/release/database-before.sql",
+    "frontend": ".local/release/frontend-dist"
+  },
+  "limitations": [
+    "Real business monitoring not connected",
+    "Adaptive planning remains opt-in disabled in existing configuration",
+    "Full RBAC, Seata, iterative Graph, MANUAL_OVERRIDE and NFR not delivered",
+    "Vite preview is for local use"
+  ],
+  "verificationLog": ".local/release/backend-verify.log"
+}

@@ -1,5 +1,7 @@
 # 第一阶段 HTTP API
 
+> 2026-11-16 更新：知识库新增 multipart 多格式上传，search.strategy 支持 KEYWORD/BM25/SPARSE/DENSE/HYBRID；详见 [多格式上传协议](DOCUMENT-INGESTION.md) 与 [BM25检索](SPARSE-BM25.md)。
+
 前缀 /api/v1。后台采用 Authorization: Basic base64(username:password)，仅本地开发；所有后台写请求还须 X-OnCall-Client: web，Content-Type: application/json。所有响应含 code/message/data/requestId/timestamp，X-Request-Id 可提交1～100位字母数字、点、下划线和短横线。
 
 | 方法 | 路径 | 功能 |
@@ -33,6 +35,8 @@ POST /alerts/webhook/skywalking-demo接收Apache AlarmMessage数组，整批最�
 
 GET /admin/dlq返回本地毒消息隔离摘要(hash、大小、固定原因)，不是Broker DLQ完整列表；Broker DLQ用管理工具或专项脚本查询。GET /admin/notifications返回通知任务状态，POST /admin/notifications/{id}/retry仅允许明确失败DLQ。POST /admin/outbox/{id}/replay仅允许发布DLQ，保持eventId，重置失败计数但保留send_attempts，并记录reliability_audit。两个写接口均要求admin、X-OnCall-Client:web以及JSON {reason}；无理由400，越权403，未知任务404，状态不允许409。
 
+GET /admin/notification-channels/wecom 返回管理员可见的全局启用标志、暂停状态、版本与最后修改信息。PUT 同一路径接受 {paused,expectedVersion,reason}，需要管理员认证及 X-OnCall-Client:web，版本冲突返回 409。暂停后停止认领新通知，已经认领的发送可能继续。恢复可能发送满足条件的积压，两项操作均写审计。机器人连接地址和密钥由部署配置管理。
+
 Outbox现在PUBLISHED表示所选消息传输已成功确认：rocketmq模式为Broker SEND_OK，local模式为本地事务消费者提交。请求202仍只承诺已持久化接入，不承诺已经消费或通知送达。
 
 ## I2知识库第一切片
@@ -56,3 +60,19 @@ POST /knowledge/search {query,service,environment,docType?,component?,limit?}返
 ## AI 辅助诊断
 
 新增 Incident 手动异步诊断、结构化报告、历史记录、可恢复 SSE 和人工反馈，详见 [诊断接口与约束](DIAGNOSIS.md)。写操作沿用 Idempotency-Key 与 X-OnCall-Client 校验，诊断本身不执行修复命令。
+
+## 账号、规则预览与审计补全
+
+浏览器改用 `POST /auth/login` 的 `accessToken`，后续发送 `Authorization: Bearer <token>`；脚本兼容 Basic。登录、退出和管理动作仍须 `X-OnCall-Client: web`。完整请求字段、角色默认与显式权限覆盖语义见 [业务管理说明](P0-BUSINESS-MANAGEMENT.md)。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | /auth/login | username/password 换取 30 分钟令牌 |
+| POST | /auth/logout | 撤销当前令牌 |
+| POST | /auth/users/{name}/revoke | 管理员撤销账号所有会话 |
+| POST | /auth/users/{name}/unlock | 管理员携 expectedVersion 解锁并撤销旧会话 |
+| GET | /admin/permissions | 操作权限目录 |
+| POST | /admin/rules/preview | source/alert 模拟当前启用规则，不创建事件 |
+| GET | /admin/audits | kind/id/page/size 查询配置历史 |
+
+用户写入新增 `permissions`：null 为角色默认、空数组为只读、非空数组为显式集合；读取新增 permissions/permissionOverrides/lockedUntil/failedLoginCount。角色支持 VIEWER。`ACTION_PERMISSION_DENIED` 表示未授权该动作，`INVALID_PERMISSION` 表示配置了未知权限。
