@@ -51,3 +51,12 @@ docs/README.md
 docs/RECOVERY-CLOSURE.md
 docs/REQUIREMENTS-AUDIT.md
 docs/SPARSE-BM25.md
+
+# 本机专属的压测与演示工具：依赖具体机器的端口、进程和已装软件。
+scripts/capacity-*.mjs
+scripts/capacity-*.ps1
+scripts/install-docker-desktop.ps1
+demo-service/
+
+# PRD 草稿（315 KB），结论已并入 README 与 docs/ROADMAP.md。
+OnCall_Copilot_智能运维告警助手_PRD_详细版_V2.0.md
