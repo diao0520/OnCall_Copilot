@@ -1,0 +1,52 @@
+# 统一换行符，避免 Windows 与 macOS/Linux 协作时整文件 diff。
+# 仓库内一律存 LF；检出时按平台还原（Windows 得到 CRLF，其余得到 LF）。
+* text=auto eol=lf
+
+# Windows 专用脚本保留 CRLF：PowerShell 与 cmd 对 LF-only 的兼容性不稳定。
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 明确的文本类型，保证 diff 与合并行为一致。
+*.java text
+*.kt text
+*.xml text
+*.properties text
+*.yaml text
+*.yml text
+*.json text
+*.md text
+*.sql text
+*.ts text
+*.vue text
+*.css text
+*.html text
+*.mjs text
+*.js text
+*.sh text eol=lf
+
+# 锁文件不参与合并：冲突时直接重新生成。
+package-lock.json -diff linguist-generated=true
+pnpm-lock.yaml -diff linguist-generated=true
+yarn.lock -diff linguist-generated=true
+
+# 二进制资源，禁止换行符转换与文本 diff。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.zip binary
+*.jar binary
+*.pdf binary
+
+# GitHub 语言统计：排除文档与脚本，让主语言体现真实构成。
+docs/** linguist-documentation=true
+*.md linguist-documentation=true
+scripts/** linguist-vendored=true
