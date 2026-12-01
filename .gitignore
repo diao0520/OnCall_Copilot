@@ -21,3 +21,33 @@
 # Capacity-test raw archives are large (311 MB total) and regenerable from
 # the recorded command lines in docs/verification/*.md. Keep them local.
 docs/verification/**/*-raw.zip
+
+# 本地执行产物与过程性设计文档不纳入版本控制，只保留在本地磁盘。
+# 这三类内容随每次压测与冒烟重新生成，提交后只会让 diff 噪音变大；
+# 其中已被跟踪的既有文件不受本规则影响（git 只对未跟踪文件生效）。
+docs/ADR/
+docs/evals/
+docs/verification/
+
+# 过程性设计文档：结论已并入 README 与 docs/ARCHITECTURE.md 等长期文档。
+docs/ADAPTIVE-DIAGNOSIS.md
+docs/APPROVALS-TICKETS.md
+docs/ARCHITECTURE-REFACTOR-PLAN.md
+docs/ARCHITECTURE-TARGET.md
+docs/BUSINESS-CLOSURE.md
+docs/BUSINESS-MONITORING.md
+docs/DIAGNOSIS-CHECKPOINTS.md
+docs/DOCUMENT-INGESTION.md
+docs/LOCAL-RELEASE.md
+docs/LONG-TERM-DELIVERY.md
+docs/NEXT-REQUIREMENTS.md
+docs/P0-BUSINESS-MANAGEMENT.md
+docs/POSTMORTEM-KNOWLEDGE.md
+docs/PRD-COMPLETION-REPORT.md
+docs/PROMETHEUS-DEMO.md
+docs/PROMETHEUS-LOCAL.md
+docs/RAG-EVALUATION.md
+docs/README.md
+docs/RECOVERY-CLOSURE.md
+docs/REQUIREMENTS-AUDIT.md
+docs/SPARSE-BM25.md
