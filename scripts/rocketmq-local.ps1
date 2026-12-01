@@ -1,4 +1,4 @@
-﻿param([ValidateSet('start','stop','status','broker-stop','broker-start')] [string]$Action = 'status', [string]$JavaHome = 'D:/Java/ms-17.0.19')
+﻿param([ValidateSet('start','stop','status','broker-stop','broker-start')] [string]$Action = 'status', [string]$JavaHome = 'D:/Java/ms-17.0.19', [ValidatePattern('^[A-Za-z0-9_-]{1,100}$')] [string]$TicketTopic = 'oncall-ticket-event')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $runtime = Join-Path $projectRoot '.local/rocketmq-runtime'
@@ -79,7 +79,9 @@ diskMaxUsedSpaceRatio=98
 ")
 Start-Role 'namesrv' 'org.apache.rocketmq.namesrv.NamesrvStartup' $namesrvConf 19876
 Start-Role 'broker' 'org.apache.rocketmq.broker.BrokerStartup' $brokerConf 20911
-& $java --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED "-Drocketmq.home.dir=$runtime" "-Duser.home=$runtime" -cp $lib org.apache.rocketmq.tools.command.MQAdminStartup updateTopic -n '127.0.0.1:19876' -b '127.0.0.1:20911' -t 'oncall-alert-event' -r 4 -w 4
-if ($LASTEXITCODE -ne 0) { throw 'RocketMQ Topic创建失败，请检查Broker日志' }
+foreach ($topic in @('oncall-alert-event', $TicketTopic) | Select-Object -Unique) {
+    & $java --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED "-Drocketmq.home.dir=$runtime" "-Duser.home=$runtime" -cp $lib org.apache.rocketmq.tools.command.MQAdminStartup updateTopic -n '127.0.0.1:19876' -b '127.0.0.1:20911' -t $topic -r 4 -w 4
+    if ($LASTEXITCODE -ne 0) { throw "RocketMQ Topic $topic 配置失败，请检查 Broker 日志" }
+}
 Save-State
-Write-Output '本地RocketMQ已启动，Topic oncall-alert-event已配置。'
+Write-Output "本地 RocketMQ 已启动，Topic oncall-alert-event、$TicketTopic 已配置。"

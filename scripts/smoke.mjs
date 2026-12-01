@@ -35,7 +35,7 @@ const children = new Set()
 const output = new Map()
 const environment = { ...process.env, ONCALL_NOTIFICATION_ENABLED: 'false', SERVER_PORT: String(backendPort), ONCALL_BACKEND_URL: base, ONCALL_ADMIN_PASSWORD: password,
   ONCALL_OPERATOR_PASSWORD: randomBytes(24).toString('hex'), ONCALL_WEBHOOK_SECRET: secret,
-  ONCALL_WORKER_ENABLED: 'true', ONCALL_MESSAGING_MODE: process.argv.includes('--rocketmq') ? 'rocketmq' : 'local', SPRING_PROFILES_ACTIVE: mysqlMode ? 'mysql' : 'local', SPRING_DATASOURCE_URL: mysqlMode ? process.env.ONCALL_DB_URL : 'jdbc:h2:file:' + join(localDirectory, 'db').replaceAll('\\', '/') + ';MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE' }
+  ONCALL_WORKER_ENABLED: 'true', ONCALL_MESSAGING_MODE: process.argv.includes('--rocketmq') ? 'rocketmq' : 'local', SPRING_PROFILES_ACTIVE: mysqlMode ? 'mysql' : 'local', SPRING_DATASOURCE_URL: mysqlMode ? process.env.ONCALL_DB_URL : 'jdbc:h2:file:' + join(localDirectory, 'db').replaceAll('\\', '/') + ';MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0' }
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 async function assertPortFree(port) {
@@ -123,6 +123,37 @@ try {
   assert.equal(incident.alertCount, 1)
   assert.equal((await api('/incidents/' + incident.incidentId + '/alerts')).length, 1)
   assert.ok(Array.isArray(await api('/admin/outbox')))
+  if (process.argv.includes('--metrics')) {
+    const rejected = await fetch(base + '/api/v1/alerts/webhook/generic-demo', {
+      method: 'POST', body,
+      headers: {
+        'Content-Type': 'application/json', 'X-OnCall-Timestamp': new Date().toISOString(),
+        'X-OnCall-Nonce': randomUUID(), 'X-OnCall-Signature': 'invalid',
+      },
+      signal: AbortSignal.timeout(5000),
+    })
+    assert.equal(rejected.status, 401)
+    const scrape = await fetch(base + '/actuator/prometheus', {
+      headers: { Authorization: authorization }, signal: AbortSignal.timeout(5000),
+    })
+    assert.equal(scrape.status, 200)
+    const bodyText = await scrape.text()
+    function value(metric, labels = '') {
+      const prefix = metric + labels + ' '
+      const row = bodyText.split('\n').find(line => line.startsWith(prefix))
+      assert.ok(row, '缺少指标 ' + prefix)
+      return Number(row.slice(prefix.length).split(' ')[0])
+    }
+    const uniqueEvents = process.argv.includes('--stress') ? 51 : 1
+    assert.ok(value('oncall_ingest_requests_total') >= uniqueEvents + 2)
+    assert.ok(value('oncall_ingest_duplicate_total') >= 1)
+    assert.ok(value('oncall_ingest_rejected_total', '{reason="401"}') >= 1)
+    assert.ok(value('oncall_incident_list_latency_seconds_count') >= 1)
+    assert.ok(value('oncall_incident_aggregation_latency_seconds_count') >= uniqueEvents)
+    assert.ok(value('oncall_mq_consume_attempts_total', '{outcome="processed"}') >= uniqueEvents)
+    assert.ok(value('oncall_outbox_publish_attempts_total', '{outbox="alert",outcome="success"}') >= uniqueEvents)
+    console.log('真实 HTTP 与 Prometheus 指标核验通过，含拒绝、重复、聚合与 Outbox。')
+  }
   const { chromium } = await import('../oncall-web/node_modules/@playwright/test/index.mjs')
   frontend = start(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(frontendPort), '--strictPort'], join(root, 'oncall-web'))
   await ready(webBase, frontend)

@@ -193,14 +193,17 @@ try {
     authorization, { 'Idempotency-Key': creationKey })))
   assert.ok(repeated.every(value => value.sessionId === created.sessionId))
   const complete = await finished(created.sessionId)
-  assert.equal(complete.status, 'COMPLETED', '真实 LLM 诊断失败：' + complete.errorCode)
+  assert.equal(complete.status, 'PARTIAL', '真实 LLM 诊断未返回证据不足：' + complete.errorCode)
+  assert.equal(complete.errorCode, 'DIAGNOSIS_EVIDENCE_INSUFFICIENT')
   assert.equal(complete.model, 'qwen3:1.7b'); assert.equal(complete.provider, 'LOCAL')
   assert.ok(complete.promptVersion); assert.equal(complete.snapshot.incident.version, preview.incident.version)
-  assert.equal(complete.snapshot.includedAlerts, 1); assert.ok(complete.report.possibleCauses.length > 0)
+  assert.equal(complete.snapshot.includedAlerts, 1)
+  assert.equal(complete.report.confirmedFacts.length, 0)
+  assert.ok(complete.report.missingEvidence.length > 0)
   const authorizedChunks = new Set(complete.evidence.map(value => value.chunkId))
   for (const cause of complete.report.possibleCauses) {
-    assert.ok(['LOW', 'MEDIUM'].includes(cause.confidence))
-    assert.ok(cause.evidenceIds.length > 0 && cause.evidenceIds.every(id => authorizedChunks.has(id)))
+    assert.equal(cause.confidence, 'LOW')
+    assert.deepEqual(cause.evidenceIds, [])
   }
   for (const source of complete.report.knowledgeSources) {
     assert.equal(source.documentId, docId); assert.equal(source.versionId, versionId)
@@ -222,8 +225,8 @@ try {
     '/diagnoses/' + created.sessionId, '/diagnoses/' + created.sessionId + '/events']) await api(path, 'GET', undefined, 403, operatorAuth)
   const sse = await fetch(base + '/api/v1/diagnoses/' + created.sessionId + '/events', { headers: { Authorization: authorization }, signal: AbortSignal.timeout(10000) })
   assert.equal(sse.status, 200); const events = await sse.text()
-  assert.match(events, /event: progress/); assert.match(events, /COMPLETED/)
-  const cursor = Math.max(...[...events.matchAll(/^id: (\d+)/gm)].map(match => Number(match[1])))
+  assert.match(events, /event:\s*progress/); assert.match(events, /PARTIAL/)
+  const cursor = Math.max(...[...events.matchAll(/^id:\s*(\d+)/gm)].map(match => Number(match[1])))
   const replay = await fetch(base + '/api/v1/diagnoses/' + created.sessionId + '/events?after=' + cursor,
     { headers: { Authorization: authorization, 'Last-Event-ID': String(cursor) }, signal: AbortSignal.timeout(10000) })
   assert.equal(replay.status, 200); assert.doesNotMatch(await replay.text(), /^id:/m)
@@ -253,7 +256,7 @@ try {
   report = { kind: 'REAL_MYSQL_MILVUS_OLLAMA_BROWSER_DIAGNOSIS', validatedAt: new Date().toISOString(), runId,
     incidentId: incident.incidentId, sessionId: complete.sessionId, realMySql: true, realMilvus: true,
     realEmbedding: true, realLlm: true, realBrowser: true, model: complete.model, provider: complete.provider,
-    promptVersion: complete.promptVersion, snapshotSaved: true, completed: true, authorizedCanonicalCitations: true,
+    promptVersion: complete.promptVersion, snapshotSaved: true, runbookOnlyPartial: true, authorizedCanonicalCitations: true,
     browserSseRequests: streams, browserDiagnosisPosts: browserPosts, concurrentIdempotentRequests: 4,
     historyAfterRefresh: true, feedbackSaved: true, sseCursorReplay: true, unauthorizedScopeDenied: true,
     localUnavailableEndpointFailure: true, originalModelServiceStopped: false, retryNewSession: true,
