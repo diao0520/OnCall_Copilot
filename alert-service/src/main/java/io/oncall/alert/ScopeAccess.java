@@ -1,35 +1,41 @@
 package io.oncall.alert;
 
+import io.oncall.alert.management.ManagedIdentity;
 import io.oncall.common.BusinessException;
-import java.util.Arrays;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ScopeAccess {
-  private final Set<String> services;
-  private final Set<String> environments;
+  private final ManagedIdentity identities;
 
-  public ScopeAccess(OnCallProperties p) {
-    services = split(p.scopeServices());
-    environments = split(p.scopeEnvironments());
-  }
-
-  private Set<String> split(String text) {
-    return Arrays.stream(text.split(","))
-        .map(String::trim)
-        .filter(s -> !s.isEmpty())
-        .collect(Collectors.toUnmodifiableSet());
+  public ScopeAccess(ManagedIdentity identities) {
+    this.identities = identities;
   }
 
   public boolean admin(Authentication auth) {
-    return auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+    if (auth == null) return false;
+    var row = identities.find(auth.getName());
+    return row != null
+        && row.enabled()
+        && "ADMIN".equals(row.role())
+        && (row.lockedUntil() == null || !row.lockedUntil().isAfter(java.time.Instant.now()));
+  }
+
+  public boolean hasPermission(Authentication auth, String permission) {
+    return auth != null && identities.permissions(auth.getName()).contains(permission);
+  }
+
+  public Set<String> permissions(Authentication auth) {
+    return auth == null ? Set.of() : identities.permissions(auth.getName());
   }
 
   public boolean permits(Authentication auth, String service, String environment) {
-    return admin(auth) || (services.contains(service) && environments.contains(environment));
+    return auth != null
+        && (admin(auth)
+            || (services(auth).contains(service) && environments(auth).contains(environment)));
   }
 
   public void require(Authentication auth, String service, String environment) {
@@ -38,10 +44,26 @@ public class ScopeAccess {
   }
 
   public Set<String> services() {
-    return services;
+    return services(SecurityContextHolder.getContext().getAuthentication());
   }
 
   public Set<String> environments() {
-    return environments;
+    return environments(SecurityContextHolder.getContext().getAuthentication());
+  }
+
+  public Set<String> services(Authentication auth) {
+    return auth == null ? Set.of() : identities.scope(auth.getName(), "services_json");
+  }
+
+  public Set<String> environments(Authentication auth) {
+    return auth == null ? Set.of() : identities.scope(auth.getName(), "environments_json");
+  }
+
+  public Set<String> services(String username) {
+    return identities.scope(username, "services_json");
+  }
+
+  public Set<String> environments(String username) {
+    return identities.scope(username, "environments_json");
   }
 }

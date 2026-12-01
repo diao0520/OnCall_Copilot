@@ -2,7 +2,6 @@ package io.oncall.alert.diagnosis;
 
 import static io.oncall.alert.diagnosis.DiagnosisModels.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.oncall.alert.RequestContext;
 import io.oncall.common.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,17 +11,18 @@ import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/v1")
 @Validated
 public class DiagnosisController {
   private final DiagnosisService service;
-  private final ObjectMapper mapper;
+  private final DiagnosisEventStream stream;
 
-  public DiagnosisController(DiagnosisService service, ObjectMapper mapper) {
+  public DiagnosisController(DiagnosisService service, DiagnosisEventStream stream) {
     this.service = service;
-    this.mapper = mapper;
+    this.stream = stream;
   }
 
   @GetMapping("/incidents/{id}/diagnosis-preview")
@@ -64,14 +64,14 @@ public class DiagnosisController {
     return ok(service.feedback(id, body, auth), request);
   }
 
-  // Replay bounded persisted events; the client reconnects with a cursor, never restarts work.
+  // Resume from a persisted cursor without restarting diagnosis.
   @GetMapping(value = "/diagnoses/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-  public ResponseEntity<String> events(
+  public ResponseEntity<SseEmitter> events(
       @PathVariable String id,
       @RequestParam(defaultValue = "0") @Min(0) long after,
       @RequestHeader(value = "Last-Event-ID", required = false) String lastId,
-      Authentication auth)
-      throws Exception {
+      @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+      Authentication auth) {
     long cursor = after;
     if (lastId != null) {
       try {
@@ -83,20 +83,15 @@ public class DiagnosisController {
       }
       if (cursor < 0) throw new IllegalArgumentException("SSE游标不合法");
     }
-    var events = service.events(id, cursor, auth);
-    StringBuilder data = new StringBuilder("retry: 1500\n\n");
-    for (var event : events)
-      data.append("id: ")
-          .append(event.sequence())
-          .append("\nevent: progress\ndata: ")
-          .append(mapper.writeValueAsString(event))
-          .append("\n\n");
-    if (events.isEmpty()) data.append(": heartbeat\n\n");
+    String bearer =
+        authorization != null && authorization.startsWith("Bearer ")
+            ? authorization.substring(7)
+            : null;
     return ResponseEntity.ok()
         .header("Cache-Control", "no-store")
         .header("X-Accel-Buffering", "no")
         .contentType(new MediaType("text", "event-stream", java.nio.charset.StandardCharsets.UTF_8))
-        .body(data.toString());
+        .body(stream.open(id, cursor, bearer, auth));
   }
 
   private <T> ApiResponse<T> ok(T data, HttpServletRequest request) {

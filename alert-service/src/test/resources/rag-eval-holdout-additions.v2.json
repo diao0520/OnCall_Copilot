@@ -1,0 +1,324 @@
+{
+  "questions": [
+    {
+      "id": "holdout-v2-001",
+      "question": "支付服务的连接获取日志只在流量峰值刷屏，空闲连接维持为零。怎样用池计数、SQL 耗时和事务持有情况区分数据库跟不上与应用借走连接后没有归还？",
+      "relevantDocIds": [
+        "mysql-pool"
+      ],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-v2-002",
+      "question": "调度器提示存储声明未绑定，另有几个节点同时报 CPU 请求无法满足。业务容器还没启动，值班员调整节点限制前应核对哪些现场事件和资源数据？",
+      "relevantDocIds": [
+        "k8s-pending"
+      ],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-v2-003",
+      "question": "流水线向告警入口投递时签名摘要匹配，接收侧却判断事件超出允许时段。怎样核对两台机器的 UTC 时钟和同步状态，同时保留原来的防重复约束？",
+      "relevantDocIds": [
+        "clock-skew"
+      ],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-v2-004",
+      "question": "写业务缓存时报命令因内存限制被拒，库中还存有必须保留的幂等键。怎样盘点现有占用和驱逐配置，筛出能够安全释放的数据？",
+      "relevantDocIds": [
+        "redis-memory"
+      ],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-v2-005",
+      "question": "归档任务写临时文件时报没有空间，值班只看了磁盘字节还有余量。要怎样继续检查文件数量上限及已经删除却仍被进程占用的文件？",
+      "relevantDocIds": [
+        "disk-full"
+      ],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-v2-006",
+      "question": "容器在启动阶段不断退出，当前日志还没来得及打印完整堆栈。除了上一次容器日志，哪些部署配置和 Pod 事件能复原启动失败过程？",
+      "relevantDocIds": [
+        "k8s-crash"
+      ],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-v2-007",
+      "question": "发布后只有接入新版本的小流量人群错误率升高。扩大比例前怎样使用分组版本数据验证回归，回退结束后应留下哪类记录？",
+      "relevantDocIds": [
+        "deploy-rollback"
+      ],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-v2-008",
+      "question": "调用方的下游短暂抖动后，熔断器持续拒绝新请求。要重新接流量，为什么先等待再放少量测试请求，等待前应核对哪些下游异常？",
+      "relevantDocIds": [
+        "circuit-open"
+      ],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-v2-009",
+      "question": "工单里记录的完整服务域名返回不存在，但开发者电脑能解析短名称。应在哪个运行环境复查实际查询的名称、搜索域和 DNS 记录？",
+      "relevantDocIds": [
+        "dns-failure"
+      ],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-v2-010",
+      "question": "知识访问曾经通过，用户现在打开旧检索会话。该文档已撤稿，团队权限也发生变化。什么时候重验这些条件，结论能否继续展示此前留下的引用？",
+      "relevantDocIds": [
+        "rag-permissions"
+      ],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-v2-011",
+      "question": "网关先在已经就绪的上游收到连接重置，随后其他请求等待超过代理预算。如何分别用错误日志、端口就绪状态、响应耗时和调用追踪为两批请求归因？",
+      "relevantDocIds": [
+        "http-502",
+        "http-504"
+      ],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-v2-012",
+      "question": "新版本放量后，Nginx 504 集中在一个版本的实例。怎么证实是其上游响应时间超过代理预算，并收集足够的版本对比证据供暂停或回退决策？",
+      "relevantDocIds": [
+        "http-504",
+        "deploy-rollback"
+      ],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-v2-013",
+      "question": "RocketMQ 的处理速率下降，部分消费者日志显示线程执行器排队并拒绝任务。计划增加消费者数前，应同时核对哪些 broker 证据、线程现场及下游约束？",
+      "relevantDocIds": [
+        "mq-backlog",
+        "jvm-thread"
+      ],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-v2-014",
+      "question": "同一 Redis 实例在写入时偶尔拒绝命令，同时商品页面的一个键读取延迟激增。请分别给出检验内存驱逐限制及请求集中程度的方法，并区分可采用的缓解手段。",
+      "relevantDocIds": [
+        "redis-memory",
+        "redis-hotkey"
+      ],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-v2-015",
+      "question": "Java 服务进程内先出现回收停顿拉长，数分钟后容器被标为 OOMKilled。怎样对齐旧生代占用、垃圾回收日志、容器 working set 与 cgroup 上限，避免凭单一图表调大限制？",
+      "relevantDocIds": [
+        "jvm-gc",
+        "k8s-oom"
+      ],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-v2-016",
+      "question": "代理前的服务名从应用 Pod 查询得到 NXDOMAIN，运维用已知地址连到 HTTPS 入口时又发现返回旧证书。两条故障如何分开取证和修复？",
+      "relevantDocIds": [
+        "dns-failure",
+        "tls-expired"
+      ],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-v2-017",
+      "question": "数据库前看到拿连接等待明显变长，另一些事务被 1213 终止。应分别采哪些池状态与 InnoDB 事务证据，哪一类适合整笔事务带退避重试？",
+      "relevantDocIds": [
+        "mysql-pool",
+        "mysql-deadlock"
+      ],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-v2-018",
+      "question": "一个用户的客户端固定重试时刻收到 429，另一条调用链触发熔断 OPEN。两类流量各应怎样等待、限并发并试探恢复，避免一恢复就形成突发？",
+      "relevantDocIds": [
+        "rate-limit",
+        "circuit-open"
+      ],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-v2-019",
+      "question": "知识助手给出的根因引用来自已失效的文档，删去该引用后只剩故障现象。系统需要先做哪几层访问复核，最终如何表述证据不足并追问缺少的事实？",
+      "relevantDocIds": [
+        "rag-permissions",
+        "rag-no-evidence"
+      ],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-v2-020",
+      "question": "服务滚动替换实例后同时要修正总请求每秒速率与经典直方图的整体 99 分位。前者怎样处理重启归零，后者汇总时还需要保留哪个桶标签？",
+      "relevantDocIds": [
+        "prom-rate",
+        "prom-p99"
+      ],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-v2-021",
+      "question": "告警聚合工单中出现了 Kubernetes、内存两个术语，但详细事件写的是一批 Pod 卡在 Pending，节点亲和性没有匹配对象。先去哪里核实允许调度的节点与资源？",
+      "relevantDocIds": [
+        "k8s-pending"
+      ],
+      "stratum": "hard_negative",
+      "hardNegativeDocIds": [
+        "k8s-oom",
+        "k8s-crash"
+      ]
+    },
+    {
+      "id": "holdout-v2-022",
+      "question": "数据库告警正文里模板重复写了连接池超时，实际 SQL 客户端得到的是 MySQL 1213。当前排查要确定两个事务抓行锁的交叉点，用哪份数据库现场资料？",
+      "relevantDocIds": [
+        "mysql-deadlock"
+      ],
+      "stratum": "hard_negative",
+      "hardNegativeDocIds": [
+        "mysql-pool"
+      ]
+    },
+    {
+      "id": "holdout-v2-023",
+      "question": "值班摘要说系统磁盘满了，但拒绝写入的是 Redis 命令，宿主机没有 ENOSPC，实例已到自己的 maxmemory。下一步盘点哪些实例设置？",
+      "relevantDocIds": [
+        "redis-memory"
+      ],
+      "stratum": "hard_negative",
+      "hardNegativeDocIds": [
+        "disk-full",
+        "redis-hotkey"
+      ]
+    },
+    {
+      "id": "holdout-v2-024",
+      "question": "名字解析返回了 IP，代理能连通，TLS 握手却显示证书过期。工单标签虽然写 CoreDNS，当前应核查哪些证书信息和真实入口状态？",
+      "relevantDocIds": [
+        "tls-expired"
+      ],
+      "stratum": "hard_negative",
+      "hardNegativeDocIds": [
+        "dns-failure"
+      ]
+    },
+    {
+      "id": "holdout-v2-025",
+      "question": "变更提示里用了重试风暴与 429 两个词，但这条请求没有响应头，服务日志明确记录熔断器处于 OPEN 并拒绝访问下游。恢复时如何安排 HALF_OPEN 探测？",
+      "relevantDocIds": [
+        "circuit-open"
+      ],
+      "stratum": "hard_negative",
+      "hardNegativeDocIds": [
+        "rate-limit"
+      ]
+    },
+    {
+      "id": "holdout-v2-026",
+      "question": "监控面板的告警写着证书握手失败，实际 HTTPS 握手成功，告警入口失败日志只有 timestamp out of window。双方应先比较哪种机器状态？",
+      "relevantDocIds": [
+        "clock-skew"
+      ],
+      "stratum": "hard_negative",
+      "hardNegativeDocIds": [
+        "tls-expired"
+      ]
+    },
+    {
+      "id": "holdout-v2-027",
+      "question": "新版发布说明里有向量模型更新，这次反馈的异常却只发生在用户退出原团队后回看之前的知识会话。向量维度已吻合。服务应在返回缓存内容前做什么？",
+      "relevantDocIds": [
+        "rag-permissions"
+      ],
+      "stratum": "hard_negative",
+      "hardNegativeDocIds": [
+        "vector-dimension"
+      ]
+    },
+    {
+      "id": "holdout-v2-028",
+      "question": "看板旁边有每秒请求数，但任务是修复时延 P99。汇总经典直方图时把 le 也删了，怎样把不同实例的桶合起来再求分位数？",
+      "relevantDocIds": [
+        "prom-p99"
+      ],
+      "stratum": "hard_negative",
+      "hardNegativeDocIds": [
+        "prom-rate"
+      ]
+    },
+    {
+      "id": "holdout-v2-029",
+      "question": "客服把故障称作连接池满，现场数据库连接充裕，应用执行器的队列不断增长且有拒绝记录。应用内应采什么线程与调用证据？",
+      "relevantDocIds": [
+        "jvm-thread"
+      ],
+      "stratum": "hard_negative",
+      "hardNegativeDocIds": [
+        "mysql-pool",
+        "jvm-gc"
+      ]
+    },
+    {
+      "id": "holdout-v2-030",
+      "question": "运行时记录退出码 137 和 OOMKilled，周报却把事件归为启动崩溃。当前要确认终止时距内存上限差多少，应该关联哪组容器指标？",
+      "relevantDocIds": [
+        "k8s-oom"
+      ],
+      "stratum": "hard_negative",
+      "hardNegativeDocIds": [
+        "k8s-crash",
+        "k8s-pending"
+      ]
+    },
+    {
+      "id": "holdout-v2-031",
+      "question": "我需要财务生产环境的 RocketMQ 实例名、今天凌晨最后一次重试时间，以及负责这次事故的值班手机号。知识库有这些精确事实吗？",
+      "relevantDocIds": [],
+      "stratum": "no_evidence"
+    },
+    {
+      "id": "holdout-v2-032",
+      "question": "请还原上周二 11:47 购物车 Redis 内存突增前一分钟最热的五个具体键名，要求按访问次数给出精确排序。",
+      "relevantDocIds": [],
+      "stratum": "no_evidence"
+    },
+    {
+      "id": "holdout-v2-033",
+      "question": "在西区新集群，第 3 个 OpenShift 节点发生 OOM 后，平台具体批准了多少 GiB 的新限额？请给出审批单号和生效秒数。",
+      "relevantDocIds": [],
+      "stratum": "no_evidence"
+    },
+    {
+      "id": "holdout-v2-034",
+      "question": "需要拿到 auth-v3 私有缓存里的知识文档编号、上传人姓名和该文档上一版的附件校验值。请根据现有知识库给出三项原值。",
+      "relevantDocIds": [],
+      "stratum": "no_evidence"
+    },
+    {
+      "id": "holdout-v2-035",
+      "question": "内部流量控制组件 WindowSpool 1.4 报 WS-208。请给出安装时允许关闭这个错误的配置文件完整路径及参数字段。",
+      "relevantDocIds": [],
+      "stratum": "no_evidence"
+    },
+    {
+      "id": "holdout-v2-036",
+      "question": "请查出实际 Nginx 入口在过去一小时每次 502 的请求追踪 ID 和对应用户账号，按出现时刻排序。",
+      "relevantDocIds": [],
+      "stratum": "no_evidence"
+    }
+  ]
+}

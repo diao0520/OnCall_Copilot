@@ -6,23 +6,23 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.*;
 import io.oncall.alert.*;
 import io.oncall.alert.diagnosis.model.DiagnosisModelGateway;
+import io.oncall.alert.incident.IncidentStatus;
 import io.oncall.alert.knowledge.*;
 import io.oncall.alert.tools.ToolEvidenceService;
 import io.oncall.common.BusinessException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class DiagnosisService {
-  static final Set<String> ACTIVE = Set.of("QUEUED", "RETRIEVING", "GENERATING");
-  static final Set<String> TERMINAL = Set.of("COMPLETED", "FAILED", "PARTIAL", "CANCELLED");
-  private final JdbcTemplate jdbc;
+  static final Set<String> ACTIVE = DiagnosisStatus.activeValues();
+  static final Set<String> TERMINAL = DiagnosisStatus.terminalValues();
+  private final DiagnosisRepository repository;
   private final IncidentRepository incidents;
   private final KnowledgeRepository knowledge;
   private final DiagnosisModelGateway gateway;
@@ -31,50 +31,34 @@ public class DiagnosisService {
   private final ToolEvidenceService tools;
 
   public DiagnosisService(
-      JdbcTemplate jdbc,
       IncidentRepository incidents,
       KnowledgeRepository knowledge,
       DiagnosisModelGateway gateway,
       ObjectMapper mapper,
       PlatformTransactionManager manager,
-      ToolEvidenceService tools) {
-    this.jdbc = jdbc;
+      ToolEvidenceService tools,
+      DiagnosisRepository repository) {
     this.incidents = incidents;
     this.knowledge = knowledge;
     this.gateway = gateway;
     this.mapper = mapper;
     this.tx = new TransactionTemplate(manager);
     this.tools = tools;
+    this.repository = repository;
   }
 
   public Snapshot preview(String id, Authentication auth) {
     return tx.execute(
         t -> {
           incidents.get(id, auth);
-          jdbc.queryForObject("SELECT id FROM incident WHERE id=? FOR UPDATE", String.class, id);
+          repository.lockIncident(id);
           return snapshot(incidents.get(id, auth));
         });
   }
 
   private Snapshot snapshot(IncidentView incident) {
-    var alerts =
-        jdbc.query(
-            "SELECT e.* FROM alert_event e JOIN incident_alert_rel r ON r.event_id=e.id WHERE r.incident_id=? ORDER BY e.occurred_at DESC,e.id LIMIT 30",
-            (r, n) ->
-                new AlertSnapshot(
-                    r.getString("id"),
-                    r.getString("title"),
-                    r.getString("alert_name"),
-                    r.getString("severity"),
-                    r.getString("status"),
-                    r.getString("instance"),
-                    r.getTimestamp("occurred_at").toInstant()),
-            incident.incidentId());
-    int total =
-        jdbc.queryForObject(
-            "SELECT COUNT(*) FROM incident_alert_rel WHERE incident_id=?",
-            Integer.class,
-            incident.incidentId());
+    var alerts = repository.incidentAlerts(incident.incidentId());
+    int total = repository.totalIncidentAlerts(incident.incidentId());
     return new Snapshot(
         incident, List.copyOf(alerts), total, alerts.size(), total > alerts.size(), Instant.now());
   }
@@ -91,57 +75,42 @@ public class DiagnosisService {
                   hash =
                       Digests.sha256(
                           incidentId + "\n" + request.expectedVersion() + "\n" + request.retryOf());
-              var prior =
-                  jdbc.queryForList(
-                      "SELECT session_id,payload_hash FROM diagnosis_request WHERE request_key=?",
-                      requestKey);
-              if (!prior.isEmpty()) {
-                if (!hash.equals(prior.getFirst().get("payload_hash")))
+              var prior = repository.findRequest(requestKey);
+              if (prior != null) {
+                if (!hash.equals(prior.payloadHash()))
                   throw error(409, "DIAGNOSIS_IDEMPOTENCY_CONFLICT");
-                return (String) prior.getFirst().get("session_id");
+                return prior.sessionId();
               }
-              jdbc.queryForObject(
-                  "SELECT id FROM incident WHERE id=? FOR UPDATE", String.class, incidentId);
+              repository.lockIncident(incidentId);
               incident = incidents.get(incidentId, auth);
               if (request.expectedVersion() == null
                   || request.expectedVersion() != incident.version())
                 throw error(409, "INCIDENT_VERSION_CONFLICT");
-              if (Set.of("RESOLVED", "CLOSED").contains(incident.status()))
-                throw error(409, "INCIDENT_DIAGNOSIS_NOT_ALLOWED");
+              if (Set.of(IncidentStatus.RESOLVED.name(), IncidentStatus.CLOSED.name())
+                  .contains(incident.status())) throw error(409, "INCIDENT_DIAGNOSIS_NOT_ALLOWED");
               int attempt = 1;
               if (request.retryOf() != null) {
                 var parent = row(request.retryOf());
-                if (!incidentId.equals(parent.get("incident_id")))
+                if (!incidentId.equals(parent.incidentId()))
                   throw error(409, "DIAGNOSIS_RETRY_INCIDENT_MISMATCH");
                 authorizeMutation(parent, auth);
-                if (!TERMINAL.contains(parent.get("status")))
+                if (!TERMINAL.contains(parent.status()))
                   throw error(409, "DIAGNOSIS_RETRY_NOT_TERMINAL");
-                attempt = ((Number) parent.get("attempt")).intValue() + 1;
+                attempt = parent.attempt() + 1;
                 if (attempt > 3) throw error(429, "DIAGNOSIS_RETRY_LIMIT");
               }
-              var active =
-                  jdbc.queryForList(
-                      "SELECT id FROM diagnosis_session WHERE incident_id=? AND status IN ('QUEUED','RETRIEVING','GENERATING') ORDER BY created_at LIMIT 1",
-                      incidentId);
+              var active = repository.activeSessionIds(incidentId);
               String sessionId;
-              if (!active.isEmpty()) sessionId = (String) active.getFirst().get("id");
+              if (!active.isEmpty()) sessionId = active.getFirst();
               else {
-                int queued =
-                    jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM diagnosis_session WHERE status IN ('QUEUED','RETRIEVING','GENERATING')",
-                        Integer.class);
+                int queued = repository.activeSessionCount();
                 if (queued >= 20) throw error(429, "DIAGNOSIS_QUEUE_FULL");
                 int recent =
-                    jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM diagnosis_session WHERE incident_id=? AND created_at>?",
-                        Integer.class,
-                        incidentId,
-                        Timestamp.from(Instant.now().minusSeconds(3600)));
+                    repository.recentSessionCount(incidentId, Instant.now().minusSeconds(3600));
                 if (recent >= 10) throw error(429, "DIAGNOSIS_INCIDENT_RATE_LIMIT");
                 sessionId = UUID.randomUUID().toString();
                 var snapshot = snapshot(incident);
-                jdbc.update(
-                    "INSERT INTO diagnosis_session(id,incident_id,requested_by,status,stage,snapshot_json,evidence_json,model,provider,prompt_version,retry_of,attempt,created_at) VALUES(?,?,?,'QUEUED','QUEUED',?,'[]',?,?,?,?,?,?)",
+                repository.insertSession(
                     sessionId,
                     incidentId,
                     auth.getName(),
@@ -151,14 +120,10 @@ public class DiagnosisService {
                     gateway.promptVersion(),
                     request.retryOf(),
                     attempt,
-                    Timestamp.from(Instant.now()));
-                event(sessionId, "QUEUED", "QUEUED");
+                    Instant.now());
+                event(sessionId, DiagnosisStatus.QUEUED.name(), DiagnosisStatus.QUEUED.name());
               }
-              jdbc.update(
-                  "INSERT INTO diagnosis_request(request_key,payload_hash,session_id) VALUES(?,?,?)",
-                  requestKey,
-                  hash,
-                  sessionId);
+              repository.recordRequest(requestKey, hash, sessionId);
               return sessionId;
             });
     return get(id, auth);
@@ -166,23 +131,16 @@ public class DiagnosisService {
 
   public List<Session> list(String id, Authentication auth) {
     incidents.get(id, auth);
-    return jdbc
-        .queryForList(
-            "SELECT id FROM diagnosis_session WHERE incident_id=? ORDER BY created_at DESC,id LIMIT 50",
-            String.class,
-            id)
-        .stream()
-        .map(s -> get(s, auth))
-        .toList();
+    return repository.incidentSessionIds(id).stream().map(s -> get(s, auth)).toList();
   }
 
   public Session get(String id, Authentication auth) {
     var row = row(id);
-    incidents.get((String) row.get("incident_id"), auth);
+    incidents.get(row.incidentId(), auth);
     var evidence = evidence(row);
     boolean current = evidence.stream().allMatch(e -> current(e, auth));
-    String status = (String) row.get("status"), errorCode = (String) row.get("error_code");
-    JsonNode report = parse((String) row.get("report_json"));
+    String status = row.status(), errorCode = row.errorCode();
+    JsonNode report = parse(row.reportJson());
     if (report != null) {
       var inputEvidence =
           tools.list(id, auth).stream()
@@ -215,30 +173,25 @@ public class DiagnosisService {
     }
     if (!current) {
       report = null;
-      if ("COMPLETED".equals(status)) status = "PARTIAL";
+      if (DiagnosisStatus.COMPLETED.name().equals(status)) status = DiagnosisStatus.PARTIAL.name();
       errorCode = "DIAGNOSIS_EVIDENCE_REVOKED";
     }
-    var feedback =
-        jdbc.queryForList(
-            "SELECT feedback_value FROM diagnosis_feedback WHERE session_id=? AND user_id=?",
-            String.class,
-            id,
-            auth.getName());
+    var feedback = repository.feedbackValues(id, auth.getName());
     return new Session(
         id,
-        (String) row.get("incident_id"),
+        row.incidentId(),
         status,
-        (String) row.get("stage"),
-        (String) row.get("requested_by"),
-        time(row, "created_at"),
-        time(row, "completed_at"),
+        row.stage(),
+        row.requestedBy(),
+        row.createdAt(),
+        row.completedAt(),
         errorCode,
-        (String) row.get("retry_of"),
-        ((Number) row.get("attempt")).intValue(),
-        (String) row.get("model"),
-        (String) row.get("provider"),
-        (String) row.get("prompt_version"),
-        parse((String) row.get("snapshot_json")),
+        row.retryOf(),
+        row.attempt(),
+        row.model(),
+        row.provider(),
+        row.promptVersion(),
+        parse(row.snapshotJson()),
         current ? evidence : List.of(),
         report,
         feedback.isEmpty() ? null : feedback.getFirst(),
@@ -251,13 +204,12 @@ public class DiagnosisService {
           lock();
           var row = row(id);
           authorizeMutation(row, auth);
-          if (ACTIVE.contains(row.get("status"))) {
-            jdbc.update(
-                "UPDATE diagnosis_session SET status='CANCELLED',stage='CANCELLED',completed_at=?,claim_token=NULL WHERE id=?",
-                Timestamp.from(Instant.now()),
-                id);
+          if (ACTIVE.contains(row.status())) {
+            repository.cancelSession(id, Instant.now());
             tools.finishRunning(id, "CANCELLED", "TOOL_CANCELLED");
-            event(id, "CANCELLED", "CANCELLED");
+            repository.cancelRunningSteps(id, Instant.now());
+            repository.cancelCheckpoint(id, Instant.now());
+            event(id, DiagnosisStatus.CANCELLED.name(), DiagnosisStatus.CANCELLED.name());
           }
         });
     return get(id, auth);
@@ -265,94 +217,86 @@ public class DiagnosisService {
 
   public Session feedback(String id, Feedback request, Authentication auth) {
     var view = get(id, auth);
-    if (!Set.of("COMPLETED", "PARTIAL").contains(view.status()))
-      throw error(409, "DIAGNOSIS_FEEDBACK_NOT_READY");
+    if (!Set.of(DiagnosisStatus.COMPLETED.name(), DiagnosisStatus.PARTIAL.name())
+        .contains(view.status())) throw error(409, "DIAGNOSIS_FEEDBACK_NOT_READY");
     tx.executeWithoutResult(
         t -> {
           lock();
-          jdbc.update(
-              "DELETE FROM diagnosis_feedback WHERE session_id=? AND user_id=?",
-              id,
-              auth.getName());
-          jdbc.update(
-              "INSERT INTO diagnosis_feedback(session_id,user_id,feedback_value,updated_at) VALUES(?,?,?,?)",
-              id,
-              auth.getName(),
-              request.value(),
-              Timestamp.from(Instant.now()));
+          repository.deleteFeedback(id, auth.getName());
+          repository.insertFeedback(id, auth.getName(), request.value(), Instant.now());
         });
     return get(id, auth);
   }
 
-  public List<Event> events(String id, long after, Authentication auth) {
-    get(id, auth);
-    return jdbc.query(
-        "SELECT sequence_id,status,stage,occurred_at FROM diagnosis_event WHERE session_id=? AND sequence_id>? ORDER BY sequence_id LIMIT 100",
-        (r, n) ->
-            new Event(
-                r.getLong("sequence_id"),
-                r.getString("status"),
-                r.getString("stage"),
-                r.getTimestamp("occurred_at").toInstant()),
-        id,
-        after);
+  String eventStatus(String id, Authentication auth) {
+    var row = row(id);
+    incidents.get(row.incidentId(), auth);
+    return row.status();
+  }
+
+  Instant activeCreatedAt(String id, Authentication auth) {
+    var row = row(id);
+    incidents.get(row.incidentId(), auth);
+    return ACTIVE.contains(row.status()) ? row.createdAt() : null;
+  }
+
+  Event visibleEvent(String id, Event event, Authentication auth) {
+    if (!DiagnosisStatus.COMPLETED.name().equals(event.status())) return event;
+    String status = get(id, auth).status();
+    return event.status().equals(status)
+        ? event
+        : new Event(event.sequence(), status, status, event.occurredAt());
+  }
+
+  List<Event> eventPage(String id, long after) {
+    return repository.page(id, after, DiagnosisEventStream.BATCH_SIZE);
+  }
+
+  @Transactional
+  void expireReplayBefore(Instant cutoff) {
+    repository.expireBefore(cutoff);
   }
 
   void lock() {
-    jdbc.queryForObject(
-        "SELECT id FROM diagnosis_dispatch_lock WHERE id=1 FOR UPDATE", Integer.class);
+    repository.lockDispatch();
   }
 
-  Map<String, Object> row(String id) {
-    var rows = jdbc.queryForList("SELECT * FROM diagnosis_session WHERE id=?", id);
-    if (rows.isEmpty()) throw error(404, "DIAGNOSIS_NOT_FOUND");
-    return rows.getFirst();
+  DiagnosisRepository.SessionRow row(String id) {
+    return repository.session(id);
   }
 
   void event(String id, String status, String stage) {
-    jdbc.update(
-        "INSERT INTO diagnosis_event(session_id,status,stage,occurred_at) VALUES(?,?,?,?)",
-        id,
-        status,
-        stage,
-        Timestamp.from(Instant.now()));
+    repository.append(id, status, stage);
   }
 
   boolean current(KnowledgeSearch.Hit e, Authentication auth) {
     try {
       var doc = knowledge.getAuthorized(e.docId(), auth);
-      Instant now = Instant.now(),
-          from = KnowledgeRepository.time(doc, "effective_from"),
-          to = KnowledgeRepository.time(doc, "effective_to");
-      if (!e.versionId().equals(doc.get("active_version_id"))
-          || Boolean.TRUE.equals(doc.get("deprecated"))
+      Instant now = Instant.now(), from = doc.effectiveFrom(), to = doc.effectiveTo();
+      if (!knowledge.isRetrievable(doc)
+          || !e.versionId().equals(doc.activeVersionId())
+          || doc.deprecated()
           || (from != null && from.isAfter(now))
           || (to != null && !to.isAfter(now))) return false;
-      return jdbc.queryForObject(
-              "SELECT COUNT(*) FROM kb_chunk_meta c JOIN kb_document_version v ON v.id=c.document_version_id WHERE c.id=? AND v.id=? AND v.document_id=? AND v.status='CHUNKED' AND v.review_status='PUBLISHED'",
-              Integer.class,
-              e.chunkId(),
-              e.versionId(),
-              e.docId())
-          == 1;
+      return repository.matchingCurrentChunkCount(e.chunkId(), e.versionId(), e.docId()) == 1;
     } catch (BusinessException ex) {
       if (ex.status() == 403 || ex.status() == 404) return false;
       throw ex;
     }
   }
 
-  List<KnowledgeSearch.Hit> evidence(Map<String, Object> row) {
+  List<KnowledgeSearch.Hit> evidence(DiagnosisRepository.SessionRow row) {
     try {
       return mapper.readValue(
-          (String) row.get("evidence_json"), new TypeReference<List<KnowledgeSearch.Hit>>() {});
+          row.evidenceJson(), new TypeReference<List<KnowledgeSearch.Hit>>() {});
     } catch (Exception e) {
       throw new IllegalStateException("诊断证据数据格式不合法");
     }
   }
 
-  private void authorizeMutation(Map<String, Object> row, Authentication auth) {
-    incidents.get((String) row.get("incident_id"), auth);
-    if (!auth.getName().equals(row.get("requested_by"))
+  private void authorizeMutation(DiagnosisRepository.SessionRow row, Authentication auth) {
+    incidents.get(row.incidentId(), auth);
+    if (!auth.getName().equals(row.requestedBy())
         && auth.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("ROLE_ADMIN")))
       throw error(403, "DIAGNOSIS_OWNER_REQUIRED");
   }
@@ -372,11 +316,6 @@ public class DiagnosisService {
     } catch (Exception e) {
       throw new IllegalStateException("诊断数据读取失败");
     }
-  }
-
-  static Instant time(Map<String, Object> row, String key) {
-    var value = row.get(key);
-    return value == null ? null : ((Timestamp) value).toInstant();
   }
 
   static BusinessException error(int status, String code) {

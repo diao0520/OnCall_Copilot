@@ -4,6 +4,7 @@ import static io.oncall.alert.tools.ToolModels.*;
 import static io.oncall.alert.tools.connectors.SafeToolHttp.failure;
 
 import com.fasterxml.jackson.databind.*;
+import io.oncall.alert.tools.MetricCatalog;
 import io.oncall.alert.tools.ToolConnector;
 import java.lang.management.ManagementFactory;
 import java.net.*;
@@ -25,8 +26,6 @@ public class ReadOnlyToolConnector implements ToolConnector {
   private final String applicationName;
   private final Supplier<BuildProperties> build;
   private final ZoneId skywalkingZone;
-  private static final Set<String> METRICS =
-      Set.of("HEAP_USED_BYTES", "THREAD_COUNT", "PROCESS_CPU_LOAD");
   private static final Set<String> HEALTH_PATHS = Set.of("/actuator/health", "/health", "/healthz");
   private static final DateTimeFormatter TRACE_TIME =
       DateTimeFormatter.ofPattern("yyyy-MM-dd HHmmss");
@@ -36,14 +35,24 @@ public class ReadOnlyToolConnector implements ToolConnector {
       ObjectMapper mapper,
       ObjectProvider<BuildProperties> build,
       @Value("${spring.application.name:oncall-alert-service}") String applicationName,
-      @Value("${oncall.tools.skywalking-zone:UTC}") String zone) {
-    this(mapper, applicationName, build::getIfAvailable, zone);
+      @Value("${oncall.tools.skywalking-zone:UTC}") String zone,
+      @Value("${oncall.tools.timeout-ms:5000}") int timeoutMs) {
+    this(mapper, applicationName, build::getIfAvailable, zone, timeoutMs);
   }
 
   ReadOnlyToolConnector(
       ObjectMapper mapper, String applicationName, Supplier<BuildProperties> build, String zone) {
+    this(mapper, applicationName, build, zone, 5000);
+  }
+
+  private ReadOnlyToolConnector(
+      ObjectMapper mapper,
+      String applicationName,
+      Supplier<BuildProperties> build,
+      String zone,
+      int timeoutMs) {
     this.mapper = mapper;
-    this.http = new SafeToolHttp(mapper);
+    this.http = new SafeToolHttp(mapper, timeoutMs);
     this.applicationName = applicationName;
     this.build = build;
     this.skywalkingZone = ZoneId.of(zone);
@@ -65,7 +74,9 @@ public class ReadOnlyToolConnector implements ToolConnector {
           || !request.to().isAfter(request.from())
           || Duration.between(request.from(), request.to()).compareTo(Duration.ofMinutes(30)) > 0
           || request.limit() < 1
-          || request.limit() > 100)
+          || request.limit() > 100
+          || request.sampleIntervalSeconds() < 5
+          || request.sampleIntervalSeconds() > 1800)
         return outcome("DENIED", "TOOL_DENIED", type, origin, "查询窗口或数量不符合约束", List.of());
       if ("SELF".equals(target.provider())) {
         if (!applicationName.equals(target.service()) || !"dev".equals(target.environment()))
@@ -105,6 +116,8 @@ public class ReadOnlyToolConnector implements ToolConnector {
 
   private ToolOutcome selfMetrics(ToolRequest request) {
     selector(request.selector());
+    if (MetricCatalog.business(request.selector()))
+      return notConfigured("METRIC_OBSERVATION", "REAL_LOCAL");
     Instant now = Instant.now();
     String value, unit;
     switch (request.selector()) {
@@ -190,13 +203,7 @@ public class ReadOnlyToolConnector implements ToolConnector {
     if (blank(target.metricsUrl())) return notConfigured("METRIC_OBSERVATION", "REAL_REMOTE");
     selector(request.selector());
     String service = serviceLabel(target);
-    String metric =
-        switch (request.selector()) {
-          case "HEAP_USED_BYTES" ->
-              "sum(jvm_memory_used_bytes{application=\"" + service + "\",area=\"heap\"})";
-          case "THREAD_COUNT" -> "sum(jvm_threads_live_threads{application=\"" + service + "\"})";
-          default -> "avg(process_cpu_usage{application=\"" + service + "\"})";
-        };
+    String metric = MetricCatalog.prometheus(request.selector(), service, target.environment());
     JsonNode data =
         http.get(
             route(
@@ -206,11 +213,11 @@ public class ReadOnlyToolConnector implements ToolConnector {
                     "query",
                     metric,
                     "start",
-                    Long.toString(request.from().getEpochSecond()),
+                    decimalSeconds(ceilMillis(request.from())),
                     "end",
-                    Long.toString(request.to().getEpochSecond()),
+                    decimalSeconds(request.to().truncatedTo(java.time.temporal.ChronoUnit.MILLIS)),
                     "step",
-                    "30")));
+                    Integer.toString(request.sampleIntervalSeconds()))));
     if (data == null
         || !"success".equals(data.path("status").asText())
         || !"matrix".equals(data.at("/data/resultType").asText())
@@ -224,11 +231,10 @@ public class ReadOnlyToolConnector implements ToolConnector {
             || !point.get(0).isNumber()
             || !point.get(1).isTextual()) throw failure("TOOL_INVALID_RESPONSE");
         double number = Double.parseDouble(point.get(1).asText());
-        if (!Double.isFinite(number)
-            || number < 0
-            || (request.selector().equals("PROCESS_CPU_LOAD") && number > 1))
+        if (MetricCatalog.business(request.selector()) && Double.isNaN(number)) continue;
+        if (!MetricCatalog.validValue(request.selector(), number))
           throw failure("TOOL_INVALID_RESPONSE");
-        Instant time = Instant.ofEpochMilli((long) (point.get(0).doubleValue() * 1000));
+        Instant time = metricTimestamp(point.get(0));
         within(time, request);
         latest(
             values,
@@ -397,7 +403,7 @@ public class ReadOnlyToolConnector implements ToolConnector {
   }
 
   private void selector(String selector) {
-    if (selector == null || !METRICS.contains(selector)) throw failure("TOOL_SELECTOR_DENIED");
+    if (!MetricCatalog.supported(selector)) throw failure("TOOL_SELECTOR_DENIED");
   }
 
   private String serviceLabel(ServiceTarget target) {
@@ -412,9 +418,7 @@ public class ReadOnlyToolConnector implements ToolConnector {
   }
 
   private String unit(String selector) {
-    return selector.equals("HEAP_USED_BYTES")
-        ? "bytes"
-        : selector.equals("THREAD_COUNT") ? "threads" : "ratio";
+    return MetricCatalog.unit(selector);
   }
 
   private String json(String text) {
@@ -422,6 +426,30 @@ public class ReadOnlyToolConnector implements ToolConnector {
       return mapper.writeValueAsString(text);
     } catch (Exception e) {
       throw failure("TOOL_CONFIG_INVALID");
+    }
+  }
+
+  private static Instant ceilMillis(Instant value) {
+    Instant floor = value.truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+    return floor.equals(value) ? value : floor.plusMillis(1);
+  }
+
+  private static String decimalSeconds(Instant value) {
+    return java.math.BigDecimal.valueOf(value.getEpochSecond())
+        .add(java.math.BigDecimal.valueOf(value.getNano(), 9))
+        .stripTrailingZeros()
+        .toPlainString();
+  }
+
+  private static Instant metricTimestamp(JsonNode value) {
+    try {
+      var seconds = value.decimalValue();
+      long whole = seconds.setScale(0, java.math.RoundingMode.FLOOR).longValueExact();
+      int nanos =
+          seconds.subtract(java.math.BigDecimal.valueOf(whole)).movePointRight(9).intValueExact();
+      return Instant.ofEpochSecond(whole, nanos);
+    } catch (RuntimeException invalid) {
+      throw failure("TOOL_INVALID_RESPONSE");
     }
   }
 

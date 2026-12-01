@@ -213,7 +213,7 @@ class HybridRetrievalTest {
         .thenThrow(new VectorUnavailableException("CONTROLLED_UNAVAILABLE"));
     var result = search("HYBRID", true, "operator");
     assertThat(result.get("degraded").asBoolean()).isTrue();
-    assertThat(result.get("strategy").asText()).isEqualTo("KEYWORD_V1");
+    assertThat(result.get("strategy").asText()).isEqualTo("BM25_V1");
     assertThat(result.get("items")).hasSize(1);
     request(
         "/api/v1/knowledge/search",

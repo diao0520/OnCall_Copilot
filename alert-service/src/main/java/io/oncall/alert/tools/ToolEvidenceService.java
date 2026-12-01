@@ -16,7 +16,6 @@ import java.util.concurrent.*;
 import java.util.function.BooleanSupplier;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -26,6 +25,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class ToolEvidenceService {
+  private static final Duration EVIDENCE_TTL = Duration.ofHours(24);
+  private static final String INTERNAL = "INTERNAL";
+  private static final String RESTRICTED = "RESTRICTED";
   private static final List<String> PLAN =
       List.of("query_metrics", "query_traces", "search_logs", "health_check", "get_deployment");
   private static final Set<String> STATUSES =
@@ -64,10 +66,13 @@ public class ToolEvidenceService {
           "TOOL_BUSY",
           "TOOL_NO_DATA",
           "TOOL_PERMISSION_REVOKED");
-  private final JdbcTemplate jdbc;
+  private final ToolsRepository repository;
+  private final ToolProgress toolProgress;
+  private final io.micrometer.core.instrument.MeterRegistry meters;
   private final ToolTargetRegistry targets;
   private final ToolGuard guard;
   private final IncidentRepository incidents;
+  private final ScopeAccess scope;
   private final KnowledgeRepository knowledge;
   private final ObjectProvider<ToolConnector> connectors;
   private final UserDetailsService users;
@@ -89,26 +94,32 @@ public class ToolEvidenceService {
           new ThreadPoolExecutor.AbortPolicy());
 
   public ToolEvidenceService(
-      JdbcTemplate jdbc,
+      ToolsRepository repository,
       ToolTargetRegistry targets,
       ToolGuard guard,
       IncidentRepository incidents,
+      ScopeAccess scope,
       KnowledgeRepository knowledge,
       ObjectProvider<ToolConnector> connectors,
       UserDetailsService users,
       ObjectMapper mapper,
       PlatformTransactionManager manager,
+      ToolProgress toolProgress,
+      io.micrometer.core.instrument.MeterRegistry meters,
       @Value("${oncall.tools.enabled:false}") boolean enabled) {
-    this.jdbc = jdbc;
+    this.repository = repository;
     this.targets = targets;
     this.guard = guard;
     this.incidents = incidents;
+    this.scope = scope;
     this.knowledge = knowledge;
     this.connectors = connectors;
     this.users = users;
     this.mapper = mapper;
     this.tx = new TransactionTemplate(manager);
     this.enabled = enabled;
+    this.toolProgress = toolProgress;
+    this.meters = meters;
   }
 
   public boolean isEnabled() {
@@ -122,13 +133,29 @@ public class ToolEvidenceService {
 
   public List<Evidence> collect(
       String sessionId, String incidentId, Authentication auth, BooleanSupplier stillActive) {
+    return collectSelected(sessionId, incidentId, auth, stillActive, PLAN);
+  }
+
+  public List<Evidence> collectSelected(
+      String sessionId,
+      String incidentId,
+      Authentication auth,
+      BooleanSupplier stillActive,
+      List<String> selectedTools) {
+    if (selectedTools == null
+        || selectedTools.size() > PLAN.size()
+        || selectedTools.stream().anyMatch(tool -> tool == null || !PLAN.contains(tool))
+        || new HashSet<>(selectedTools).size() != selectedTools.size())
+      throw ToolGuard.error(400, "TOOL_SELECTION_INVALID");
+    List<String> selection = List.copyOf(selectedTools);
     if (!enabled) return List.of();
     requireSession(sessionId, incidentId, auth, true);
-    for (String tool : PLAN) {
+    for (String tool : selection) {
       if (!stillActive.getAsBoolean()) break;
       Authentication current = authenticate(auth.getName());
       var incident = incidents.get(incidentId, current);
       Instant now = Instant.now();
+      var target = targets.find(incident.service(), incident.environment());
       var request =
           new ToolRequest(
               incident.service(),
@@ -137,15 +164,28 @@ public class ToolEvidenceService {
               now.minusSeconds(600),
               now,
               10,
-              "query_metrics".equals(tool) ? "HEAP_USED_BYTES" : null,
+              "query_metrics".equals(tool)
+                  ? MetricCatalog.diagnosisSelector(
+                      incident.title(), target != null && "HTTP".equals(target.provider()))
+                  : null,
               "");
-      var target = targets.find(incident.service(), incident.environment());
       String callId = begin(sessionId, incidentId, current, target, request);
       if (callId == null) continue;
       ToolOutcome outcome;
       if (!stillActive.getAsBoolean()) {
         finish(callId, sessionId, incidentId, target, request, cancelled());
         break;
+      }
+      if (!sensitivityAllowed(sensitivity(source(tool)), current)) {
+        finish(
+            callId,
+            sessionId,
+            incidentId,
+            target,
+            request,
+            new ToolOutcome(
+                "DENIED", "TOOL_DENIED", source(tool), "CONFIGURATION", null, List.of()));
+        continue;
       }
       try {
         if (target == null || !target.enabled()) outcome = unavailable(source(tool));
@@ -174,6 +214,8 @@ public class ToolEvidenceService {
         try {
           Authentication after = authenticate(auth.getName());
           incidents.get(incidentId, after);
+          if (!sensitivityAllowed(sensitivity(source(tool)), after))
+            throw ToolGuard.error(403, "TOOL_PERMISSION_REVOKED");
           var latest = targets.find(target.service(), target.environment());
           if (latest == null || !latest.enabled() || latest.version() != target.version())
             outcome =
@@ -222,30 +264,31 @@ public class ToolEvidenceService {
             .contains(code)) throw ToolGuard.error(400, "TOOL_TERMINATION_INVALID");
     tx.executeWithoutResult(
         transaction -> {
-          jdbc.queryForMap("SELECT status FROM diagnosis_session WHERE id=? FOR UPDATE", sessionId);
-          var ids =
-              jdbc.queryForList(
-                  "SELECT id,started_at FROM tool_call WHERE session_id=? AND status='RUNNING' FOR UPDATE",
-                  sessionId);
+          repository.lockSessionStatus(sessionId);
+          var ids = repository.lockRunningCalls(sessionId);
           Instant now = Instant.now();
           for (var row : ids) {
-            long duration =
-                Math.max(
-                    0,
-                    Duration.between(((Timestamp) row.get("started_at")).toInstant(), now)
-                        .toMillis());
-            jdbc.update(
-                "UPDATE tool_call SET status=?,error_code=?,summary='工具会话已终止，未使用未完成观测',observations_json='[]',completed_at=?,duration_ms=? WHERE id=? AND status='RUNNING'",
-                status,
-                code,
-                Timestamp.from(now),
-                duration,
-                row.get("id"));
+            long duration = Math.max(0, Duration.between(row.startedAt(), now).toMillis());
+            repository.stopRunningCall(row.id(), status, code, now, duration);
           }
         });
   }
 
   private ToolOutcome invoke(ToolConnector connector, ServiceTarget target, ToolRequest request) {
+    var timer = io.micrometer.core.instrument.Timer.start(meters);
+    var outcome = invokeConnector(connector, target, request);
+    String status =
+        outcome != null && outcome.status() != null && STATUSES.contains(outcome.status())
+            ? outcome.status()
+            : "INVALID";
+    var tool = PLAN.contains(request.tool()) ? request.tool() : "other";
+    meters.counter("oncall.tool.calls", "tool", tool, "outcome", status).increment();
+    timer.stop(meters.timer("oncall.tool.latency", "tool", tool));
+    return outcome;
+  }
+
+  private ToolOutcome invokeConnector(
+      ToolConnector connector, ServiceTarget target, ToolRequest request) {
     Future<ToolOutcome> future;
     try {
       future = executor.submit(() -> connector.execute(target, request));
@@ -289,34 +332,14 @@ public class ToolEvidenceService {
     return tx.execute(
         status -> {
           requireSession(sessionId, incidentId, auth, true);
-          var session =
-              jdbc.queryForMap(
-                  "SELECT status FROM diagnosis_session WHERE id=? FOR UPDATE", sessionId);
-          if (!Set.of("RETRIEVING", "GENERATING").contains(session.get("status"))) return null;
-          if (!jdbc.queryForList(
-                  "SELECT id FROM tool_call WHERE session_id=? AND tool_name=?",
-                  String.class,
-                  sessionId,
-                  request.tool())
-              .isEmpty()) return null;
-          if (jdbc.queryForObject(
-                  "SELECT COUNT(*) FROM tool_call WHERE session_id=?", Integer.class, sessionId)
-              >= 8) throw ToolGuard.error(429, "TOOL_BUDGET_EXCEEDED");
+          String sessionStatus = repository.lockSessionStatus(sessionId);
+          if (!Set.of("RETRIEVING", "GENERATING").contains(sessionStatus)) return null;
+          if (repository.callExists(sessionId, request.tool())) return null;
+          if (repository.callCount(sessionId) >= 8)
+            throw ToolGuard.error(429, "TOOL_BUDGET_EXCEEDED");
           String id = UUID.randomUUID().toString();
-          jdbc.update(
-              "INSERT INTO tool_call(id,session_id,incident_id,requested_by,target_id,target_version,service,environment,tool_name,status,observations_json,query_start_at,query_end_at,started_at) VALUES(?,?,?,?,?,?,?,?,?,'RUNNING','[]',?,?,?)",
-              id,
-              sessionId,
-              incidentId,
-              auth.getName(),
-              target == null ? null : target.id(),
-              target == null ? null : target.version(),
-              request.service(),
-              request.environment(),
-              request.tool(),
-              Timestamp.from(request.from()),
-              Timestamp.from(request.to()),
-              Timestamp.from(Instant.now()));
+          repository.startCall(
+              id, sessionId, incidentId, auth.getName(), target, request, Instant.now());
           event(sessionId, request.tool(), "STARTED");
           return id;
         });
@@ -332,38 +355,19 @@ public class ToolEvidenceService {
     ToolOutcome outcome = safe(supplied, request.limit(), source(request.tool()));
     tx.executeWithoutResult(
         status -> {
-          var session =
-              jdbc.queryForMap(
-                  "SELECT status FROM diagnosis_session WHERE id=? FOR UPDATE", sessionId);
-          var row =
-              jdbc.queryForMap(
-                  "SELECT started_at,status FROM tool_call WHERE id=? FOR UPDATE", callId);
-          if (!"RUNNING".equals(row.get("status"))) return;
+          String sessionStatus = repository.lockSessionStatus(sessionId);
+          var row = repository.lockCall(callId);
+          if (!"RUNNING".equals(row.status())) return;
           ToolOutcome value =
-              Set.of("RETRIEVING", "GENERATING").contains(session.get("status"))
-                  ? outcome
-                  : cancelled();
+              Set.of("RETRIEVING", "GENERATING").contains(sessionStatus) ? outcome : cancelled();
           Instant now = Instant.now();
-          long duration =
-              Math.max(
-                  0,
-                  Duration.between(((Timestamp) row.get("started_at")).toInstant(), now)
-                      .toMillis());
+          long duration = Math.max(0, Duration.between(row.startedAt(), now).toMillis());
 
-          jdbc.update(
-              "UPDATE tool_call SET status=?,error_code=?,source_type=?,origin=?,summary=?,observations_json=?,completed_at=?,duration_ms=? WHERE id=?",
-              value.status(),
-              value.code(),
-              value.sourceType(),
-              value.origin(),
-              value.summary(),
-              json(value.observations()),
-              Timestamp.from(now),
-              duration,
-              callId);
+          repository.finishCall(callId, value, json(value.observations()), now, duration);
           if (Set.of("SUCCESS", "PARTIAL").contains(value.status())
               && !value.observations().isEmpty())
-            insertEvidence(callId, sessionId, incidentId, target, request, value, now);
+            insertEvidence(
+                callId, sessionId, incidentId, target, request, value, now, now.plus(EVIDENCE_TTL));
           event(sessionId, request.tool(), "FINISHED");
         });
   }
@@ -408,7 +412,8 @@ public class ToolEvidenceService {
       ServiceTarget target,
       ToolRequest request,
       ToolOutcome outcome,
-      Instant now) {
+      Instant now,
+      Instant expiryAt) {
     String payload = json(outcome.observations());
     String hash =
         sha(
@@ -424,25 +429,18 @@ public class ToolEvidenceService {
             .map(Observation::observedAt)
             .max(Comparator.naturalOrder())
             .orElse(now);
-    jdbc.update(
-        "INSERT INTO tool_evidence(id,tool_call_id,session_id,incident_id,target_id,target_version,service,environment,source_type,origin,status,summary,observed_at,query_start_at,query_end_at,result_hash,observations_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        UUID.randomUUID().toString(),
+    repository.insertEvidence(
         callId,
         sessionId,
         incidentId,
-        target == null ? null : target.id(),
-        target == null ? 0 : target.version(),
-        request.service(),
-        request.environment(),
-        outcome.sourceType(),
-        outcome.origin(),
-        outcome.status(),
-        outcome.summary(),
-        Timestamp.from(observed),
-        Timestamp.from(request.from()),
-        Timestamp.from(request.to()),
+        target,
+        request,
+        outcome,
+        observed,
         hash,
-        payload);
+        payload,
+        sensitivity(outcome.sourceType()),
+        expiryAt);
   }
 
   public void recordKnowledge(
@@ -489,17 +487,13 @@ public class ToolEvidenceService {
                 .toList();
     tx.executeWithoutResult(
         status -> {
-          var row =
-              jdbc.queryForMap(
-                  "SELECT status FROM diagnosis_session WHERE id=? FOR UPDATE", sessionId);
-          jdbc.update(
-              "UPDATE tool_call SET started_at=? WHERE id=?", Timestamp.from(started), callId);
-          if (!Set.of("RETRIEVING", "GENERATING").contains(row.get("status"))) {
-            jdbc.update(
-                "UPDATE tool_call SET status='CANCELLED',error_code='TOOL_CANCELLED',completed_at=?,duration_ms=? WHERE id=?",
-                Timestamp.from(Instant.now()),
-                Math.max(0, Duration.between(started, Instant.now()).toMillis()),
-                callId);
+          String sessionStatus = repository.lockSessionStatus(sessionId);
+          repository.setCallStartedAt(callId, started);
+          if (!Set.of("RETRIEVING", "GENERATING").contains(sessionStatus)) {
+            repository.cancelKnowledgeCall(
+                callId,
+                Instant.now(),
+                Math.max(0, Duration.between(started, Instant.now()).toMillis()));
             event(sessionId, "search_knowledge", "FINISHED");
             return;
           }
@@ -517,131 +511,132 @@ public class ToolEvidenceService {
                     "REAL_LOCAL",
                     ToolOutputSanitizer.text(hit.title(), 300),
                     observations);
-            insertEvidence(callId, sessionId, incidentId, null, request, outcome, now);
+            var document = knowledge.getAuthorized(hit.docId(), current);
+            var expiryAt = document.effectiveTo();
+            insertEvidence(callId, sessionId, incidentId, null, request, outcome, now, expiryAt);
           }
           long retrievalDuration = Math.max(0, Duration.between(started, Instant.now()).toMillis());
-          jdbc.update(
-              "UPDATE tool_call SET status=?,error_code=?,source_type='KB_REFERENCE',origin='REAL_LOCAL',summary=?,observations_json='[]',completed_at=?,duration_ms=? WHERE id=?",
-              available.isEmpty() ? "NOT_CONFIGURED" : "SUCCESS",
-              available.isEmpty() ? "NOT_CONFIGURED" : "OK",
-              available.isEmpty() ? "没有已发布的授权知识" : "已记录授权知识引用",
-              Timestamp.from(Instant.now()),
-              retrievalDuration,
-              callId);
+          repository.finishKnowledgeCall(
+              callId, available.isEmpty(), Instant.now(), retrievalDuration);
           event(sessionId, "search_knowledge", "FINISHED");
         });
   }
 
   public List<ToolCall> calls(String sessionId, Authentication auth) {
     requireSession(sessionId, null, auth, false);
-    return jdbc.query(
-        "SELECT * FROM tool_call WHERE session_id=? ORDER BY started_at,id",
-        (r, n) -> {
-          String source = r.getString("source_type"), tool = r.getString("tool_name");
-          String target = r.getString("target_id");
-          long version = r.getLong("target_version");
-          boolean current =
-              tool.equals("search_knowledge")
-                  ? list(sessionId, auth).stream()
-                      .filter(e -> e.toolCallId().equals(rString(r, "id")))
-                      .allMatch(Evidence::current)
-                  : targetCurrent(
-                      target, version, r.getString("service"), r.getString("environment"));
-          return new ToolCall(
-              r.getString("id"),
-              sessionId,
-              r.getString("incident_id"),
-              r.getString("requested_by"),
-              target,
-              r.getObject("target_version") == null ? null : version,
-              r.getString("service"),
-              r.getString("environment"),
-              tool,
-              r.getString("status"),
-              r.getString("error_code"),
-              source,
-              r.getString("origin"),
-              current ? r.getString("summary") : null,
-              time(r.getTimestamp("query_start_at")),
-              time(r.getTimestamp("query_end_at")),
-              time(r.getTimestamp("started_at")),
-              time(r.getTimestamp("completed_at")),
-              r.getObject("duration_ms") == null ? null : r.getLong("duration_ms"),
-              current ? observations(r.getString("observations_json")) : List.of(),
-              current);
-        },
-        sessionId);
+    Map<String, Boolean> evidenceByCall = new HashMap<>();
+    for (var item : list(sessionId, auth))
+      evidenceByCall.merge(item.toolCallId(), item.current(), (left, right) -> left && right);
+    return repository.calls(sessionId).stream()
+        .map(
+            r -> {
+              String source = r.sourceType(), tool = r.toolName();
+              String target = r.targetId();
+              long version = r.targetVersion() == null ? 0L : r.targetVersion();
+              boolean current =
+                  evidenceByCall.getOrDefault(r.id(), true)
+                      && sensitivityAllowed(sensitivity(source(tool)), auth)
+                      && (tool.equals("search_knowledge")
+                          || targetCurrent(target, version, r.service(), r.environment()));
+              return new ToolCall(
+                  r.id(),
+                  sessionId,
+                  r.incidentId(),
+                  r.requestedBy(),
+                  target,
+                  r.targetVersion(),
+                  r.service(),
+                  r.environment(),
+                  tool,
+                  r.status(),
+                  r.errorCode(),
+                  source,
+                  r.origin(),
+                  current ? r.summary() : null,
+                  r.queryStartAt(),
+                  r.queryEndAt(),
+                  r.startedAt(),
+                  r.completedAt(),
+                  r.durationMs(),
+                  current ? observations(r.observationsJson()) : List.of(),
+                  current);
+            })
+        .toList();
   }
 
   public List<Evidence> list(String sessionId, Authentication auth) {
     requireSession(sessionId, null, auth, false);
-    return jdbc.query(
-        "SELECT * FROM tool_evidence WHERE session_id=? ORDER BY observed_at,id",
-        (r, n) -> {
-          var evidence =
-              new Evidence(
-                  r.getString("id"),
-                  r.getString("tool_call_id"),
-                  sessionId,
-                  r.getString("incident_id"),
-                  r.getString("target_id"),
-                  r.getLong("target_version"),
-                  r.getString("service"),
-                  r.getString("environment"),
-                  r.getString("source_type"),
-                  r.getString("origin"),
-                  r.getString("status"),
-                  r.getString("summary"),
-                  time(r.getTimestamp("observed_at")),
-                  time(r.getTimestamp("query_start_at")),
-                  time(r.getTimestamp("query_end_at")),
-                  r.getString("result_hash"),
-                  observations(r.getString("observations_json")),
-                  true);
-          return current(evidence, auth)
-              ? evidence
-              : new Evidence(
-                  evidence.evidenceId(),
-                  evidence.toolCallId(),
-                  sessionId,
-                  evidence.incidentId(),
-                  evidence.targetId(),
-                  evidence.targetVersion(),
-                  evidence.service(),
-                  evidence.environment(),
-                  evidence.sourceType(),
-                  evidence.origin(),
-                  evidence.status(),
-                  null,
-                  evidence.observedAt(),
-                  evidence.queryStartAt(),
-                  evidence.queryEndAt(),
-                  evidence.resultHash(),
-                  List.of(),
-                  false);
-        },
-        sessionId);
+    return repository.evidence(sessionId).stream()
+        .map(
+            r -> {
+              var evidence =
+                  new Evidence(
+                      r.id(),
+                      r.toolCallId(),
+                      sessionId,
+                      r.incidentId(),
+                      r.targetId(),
+                      r.targetVersion(),
+                      r.service(),
+                      r.environment(),
+                      r.sourceType(),
+                      r.origin(),
+                      r.status(),
+                      r.summary(),
+                      r.observedAt(),
+                      r.queryStartAt(),
+                      r.queryEndAt(),
+                      r.resultHash(),
+                      observations(r.observationsJson()),
+                      true,
+                      r.sensitivity(),
+                      r.expiryAt());
+              return current(evidence, auth)
+                  ? evidence
+                  : new Evidence(
+                      evidence.evidenceId(),
+                      evidence.toolCallId(),
+                      sessionId,
+                      evidence.incidentId(),
+                      evidence.targetId(),
+                      evidence.targetVersion(),
+                      evidence.service(),
+                      evidence.environment(),
+                      evidence.sourceType(),
+                      evidence.origin(),
+                      evidence.status(),
+                      null,
+                      evidence.observedAt(),
+                      evidence.queryStartAt(),
+                      evidence.queryEndAt(),
+                      null,
+                      List.of(),
+                      false,
+                      evidence.sensitivity(),
+                      evidence.expiryAt());
+            })
+        .toList();
   }
 
   public boolean current(Evidence evidence, Authentication auth) {
     try {
       requireSession(evidence.sessionId(), evidence.incidentId(), auth, false);
-      var stored =
-          jdbc.queryForList(
-              "SELECT * FROM tool_evidence WHERE id=? AND session_id=? AND incident_id=?",
-              evidence.evidenceId(),
-              evidence.sessionId(),
-              evidence.incidentId());
-      if (stored.isEmpty()) return false;
-      var row = stored.getFirst();
-      if (!Objects.equals(row.get("target_id"), evidence.targetId())
-          || ((Number) row.get("target_version")).longValue() != evidence.targetVersion()
-          || !Objects.equals(row.get("source_type"), evidence.sourceType())
-          || !Objects.equals(row.get("result_hash"), evidence.resultHash())) return false;
+      var row =
+          repository.findEvidence(
+              evidence.evidenceId(), evidence.sessionId(), evidence.incidentId());
+      if (row == null) return false;
+      if (!Objects.equals(row.targetId(), evidence.targetId())
+          || row.targetVersion() != evidence.targetVersion()
+          || !Objects.equals(row.sourceType(), evidence.sourceType())
+          || !Objects.equals(row.resultHash(), evidence.resultHash())) return false;
+      String sensitivity = row.sensitivity();
+      Instant expiry = row.expiryAt();
+      if (!sensitivityAllowed(sensitivity, auth)
+          || (expiry != null && !expiry.isAfter(Instant.now()))
+          || (expiry == null && !"KB_REFERENCE".equals(evidence.sourceType()))) return false;
       if ("KB_REFERENCE".equals(evidence.sourceType())) {
         Map<String, String> refs = new HashMap<>();
-        for (var item : observations((String) row.get("observations_json")))
-          refs.put(item.name(), item.value());
+        for (var item : observations(row.observationsJson())) refs.put(item.name(), item.value());
         return knowledgeCurrent(
             refs.get("document_id"), refs.get("version_id"), refs.get("chunk_id"), auth);
       }
@@ -661,20 +656,13 @@ public class ToolEvidenceService {
     if (docId == null || versionId == null || chunkId == null) return false;
     try {
       var doc = knowledge.getAuthorized(docId, auth);
-      Instant now = Instant.now(),
-          from = KnowledgeRepository.time(doc, "effective_from"),
-          to = KnowledgeRepository.time(doc, "effective_to");
-      if (!versionId.equals(doc.get("active_version_id"))
-          || Boolean.TRUE.equals(doc.get("deprecated"))
+      Instant now = Instant.now(), from = doc.effectiveFrom(), to = doc.effectiveTo();
+      if (!knowledge.isRetrievable(doc)
+          || !versionId.equals(doc.activeVersionId())
+          || doc.deprecated()
           || (from != null && from.isAfter(now))
           || (to != null && !to.isAfter(now))) return false;
-      return jdbc.queryForObject(
-              "SELECT COUNT(*) FROM kb_chunk_meta c JOIN kb_document_version v ON v.id=c.document_version_id WHERE c.id=? AND v.id=? AND v.document_id=? AND v.status='CHUNKED' AND v.review_status='PUBLISHED'",
-              Integer.class,
-              chunkId,
-              versionId,
-              docId)
-          == 1;
+      return repository.currentKnowledgeChunk(chunkId, versionId, docId);
     } catch (BusinessException ex) {
       if (ex.status() == 403 || ex.status() == 404) return false;
       throw ex;
@@ -690,16 +678,14 @@ public class ToolEvidenceService {
   }
 
   private void requireSession(String id, String incidentId, Authentication auth, boolean mutation) {
-    var rows =
-        jdbc.queryForList("SELECT incident_id,requested_by FROM diagnosis_session WHERE id=?", id);
-    if (rows.isEmpty()) throw ToolGuard.error(404, "DIAGNOSIS_NOT_FOUND");
-    var row = rows.getFirst();
-    String actual = (String) row.get("incident_id");
+    var row = repository.findSession(id);
+    if (row == null) throw ToolGuard.error(404, "DIAGNOSIS_NOT_FOUND");
+    String actual = row.incidentId();
     if (incidentId != null && !incidentId.equals(actual))
       throw ToolGuard.error(403, "TOOL_SESSION_SCOPE_DENIED");
     incidents.get(actual, auth);
     if (mutation
-        && !auth.getName().equals(row.get("requested_by"))
+        && !auth.getName().equals(row.requestedBy())
         && auth.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("ROLE_ADMIN")))
       throw ToolGuard.error(403, "TOOL_SESSION_OWNER_REQUIRED");
   }
@@ -715,14 +701,7 @@ public class ToolEvidenceService {
   }
 
   private void event(String id, String tool, String stage) {
-    String status =
-        jdbc.queryForObject("SELECT status FROM diagnosis_session WHERE id=?", String.class, id);
-    jdbc.update(
-        "INSERT INTO diagnosis_event(session_id,status,stage,occurred_at) VALUES(?,?,?,?)",
-        id,
-        status,
-        "TOOL_" + tool.toUpperCase(Locale.ROOT) + "_" + stage,
-        Timestamp.from(Instant.now()));
+    toolProgress.record(id, "TOOL_" + tool.toUpperCase(Locale.ROOT) + "_" + stage);
   }
 
   private static ToolOutcome unavailable(String source) {
@@ -776,11 +755,14 @@ public class ToolEvidenceService {
     return value == null ? null : value.toInstant();
   }
 
-  private static String rString(java.sql.ResultSet r, String key) {
-    try {
-      return r.getString(key);
-    } catch (Exception ex) {
-      throw new IllegalStateException("工具记录读取失败");
-    }
+  private static String sensitivity(String sourceType) {
+    return switch (sourceType) {
+      case "METRIC_OBSERVATION", "HEALTH_RESULT", "DEPLOYMENT_INFO", "KB_REFERENCE" -> INTERNAL;
+      default -> RESTRICTED;
+    };
+  }
+
+  private boolean sensitivityAllowed(String sensitivity, Authentication auth) {
+    return INTERNAL.equals(sensitivity) || (RESTRICTED.equals(sensitivity) && scope.admin(auth));
   }
 }

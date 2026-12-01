@@ -2,40 +2,55 @@ package io.oncall.alert;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.oncall.common.ApiResponse;
+import jakarta.servlet.DispatcherType;
+import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
+import org.springframework.boot.autoconfigure.web.servlet.MultipartProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.*;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.security.web.util.matcher.DispatcherTypeRequestMatcher;
 
 @Configuration
+@EnableConfigurationProperties(MultipartProperties.class)
 public class SecurityConfiguration {
   @Bean
-  UserDetailsService users(OnCallProperties p) {
-    var encoder = new BCryptPasswordEncoder();
-    return new InMemoryUserDetailsManager(
-        User.withUsername("admin")
-            .password("{bcrypt}" + encoder.encode(p.adminPassword()))
-            .roles("ADMIN")
-            .build(),
-        User.withUsername("operator")
-            .password("{bcrypt}" + encoder.encode(p.operatorPassword()))
-            .roles("ONCALL")
-            .build());
+  org.springframework.security.authentication.AuthenticationEventPublisher
+      authenticationEventPublisher(
+          org.springframework.context.ApplicationEventPublisher publisher) {
+    return new org.springframework.security.authentication.DefaultAuthenticationEventPublisher(
+        publisher);
   }
 
   @Bean
-  SecurityFilterChain chain(HttpSecurity http, ObjectMapper mapper, OnCallProperties p)
+  SecurityFilterChain chain(
+      HttpSecurity http,
+      ObjectMapper mapper,
+      OnCallProperties p,
+      MultipartProperties multipart,
+      io.oncall.alert.management.AuthSessions sessions)
       throws Exception {
     return http.csrf(csrf -> csrf.disable())
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             a ->
-                a.requestMatchers(HttpMethod.GET, "/actuator/health")
+                a.requestMatchers(
+                        new AndRequestMatcher(
+                            new DispatcherTypeRequestMatcher(DispatcherType.ASYNC),
+                            PathPatternRequestMatcher.withDefaults()
+                                .matcher(HttpMethod.GET, "/api/v1/diagnoses/*/events")))
+                    .permitAll()
+                    .requestMatchers(HttpMethod.GET, "/actuator/health")
+                    .permitAll()
+                    .requestMatchers(EndpointRequest.to("prometheus"))
+                    .hasRole("ADMIN")
+                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/login")
                     .permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/alerts/webhook/*")
                     .permitAll()
@@ -63,7 +78,12 @@ public class SecurityConfiguration {
                           ApiResponse.of("FORBIDDEN", "无权访问该资源", null, RequestContext.id(req)));
                     }))
         .addFilterBefore(
-            new RequestContext(mapper, p.requestsPerMinute()), BasicAuthenticationFilter.class)
+            new RequestContext(
+                mapper, p.requestsPerMinute(), multipart.getMaxRequestSize().toBytes()),
+            BasicAuthenticationFilter.class)
+        .addFilterAfter(
+            new io.oncall.alert.management.AuthTokenFilter(sessions, mapper),
+            BasicAuthenticationFilter.class)
         .build();
   }
 }

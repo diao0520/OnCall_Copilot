@@ -46,15 +46,15 @@ public class ToolGuard {
     if (!TOOLS.contains(request.tool())
         || request.limit() < 1
         || request.limit() > 100
+        || request.sampleIntervalSeconds() < 5
+        || request.sampleIntervalSeconds() > 1800
         || request.from() == null
         || request.to() == null
         || !request.from().isBefore(request.to())
         || Duration.between(request.from(), request.to()).compareTo(Duration.ofMinutes(30)) > 0
         || request.to().isAfter(Instant.now().plusSeconds(1)))
       throw error(400, "TOOL_REQUEST_DENIED");
-    if ("query_metrics".equals(request.tool())
-        && !Set.of("HEAP_USED_BYTES", "THREAD_COUNT", "PROCESS_CPU_LOAD")
-            .contains(request.selector() == null ? "" : request.selector()))
+    if ("query_metrics".equals(request.tool()) && !MetricCatalog.supported(request.selector()))
       throw error(400, "TOOL_SELECTOR_DENIED");
     if (request.keyword() != null
         && (request.keyword().length() > 100

@@ -13,8 +13,9 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/alerts/webhook")
 public class WebhookController {
-  public static final int MAX_BODY = 1024 * 1024;
+  public static final int MAX_BODY = RequestContext.STANDARD_BODY_LIMIT;
   private final WebhookSignature signature;
+  private final io.micrometer.core.instrument.Counter duplicateDeliveries;
   private final AlertIngestion ingestion;
   private final ObjectMapper mapper;
   private final Validator validator;
@@ -23,12 +24,14 @@ public class WebhookController {
 
   public WebhookController(
       WebhookSignature signature,
+      io.micrometer.core.instrument.MeterRegistry meters,
       AlertIngestion ingestion,
       ObjectMapper mapper,
       Validator validator,
       SkyWalkingAdapter skywalking,
       SkyWalkingProperties skyProperties) {
     this.signature = signature;
+    duplicateDeliveries = meters.counter("oncall.ingest.duplicate");
     this.ingestion = ingestion;
     this.mapper = mapper;
     this.validator = validator;
@@ -37,8 +40,10 @@ public class WebhookController {
   }
 
   @PostMapping(value = "/{sourceCode}", consumes = "application/json")
+  @org.springframework.transaction.annotation.Transactional
   ResponseEntity<?> ingest(@PathVariable String sourceCode, HttpServletRequest request)
       throws IOException {
+    var probe = ingestion.observeWebhookTransaction(request);
     byte[] body = request.getInputStream().readNBytes(MAX_BODY + 1);
     if (body.length > MAX_BODY) throw new BusinessException(413, "PAYLOAD_TOO_LARGE", "请求体不能超过1MB");
     signature.verify(
@@ -46,9 +51,18 @@ public class WebhookController {
         request.getHeader("X-OnCall-Timestamp"),
         request.getHeader("X-OnCall-Nonce"),
         request.getHeader("X-OnCall-Signature"));
+    if (probe != null) probe.stage("body_authenticated");
     List<GenericAlert> alerts;
-    if (sourceCode.equals("skywalking-demo"))
-      alerts = skywalking.normalize(body, skyProperties.settings());
+    if (probe != null) probe.stage("source_lock_begin");
+    var source = ingestion.lockWebhookSource(sourceCode);
+    if (probe != null) probe.stage("source_lock");
+    if (source == null) throw new BusinessException(403, "SOURCE_DISABLED", "来源不存在或已停用");
+    if ("SKYWALKING".equals(source.type()))
+      alerts =
+          skywalking.normalize(
+              body,
+              new SkyWalkingSourceSettings(
+                  source.environment(), source.cluster(), source.namespace()));
     else {
       GenericAlert alert;
       try {
@@ -64,9 +78,12 @@ public class WebhookController {
         throw new BusinessException(400, "INVALID_ALERT", "告警必填字段或取值不合法");
       alerts = List.of(alert);
     }
+    if (probe != null) probe.stage("normalized");
     var result =
         ingestion.acceptBatch(
             sourceCode, request.getHeader("X-OnCall-Nonce"), alerts, RequestContext.id(request));
+    if (probe != null) probe.stage("ingestion");
+    if (result.duplicateDelivery()) duplicateDeliveries.increment();
     return ResponseEntity.accepted()
         .body(ApiResponse.of("ACCEPTED", "告警已持久化，等待异步处理", result, RequestContext.id(request)));
   }

@@ -8,13 +8,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.fasterxml.jackson.databind.*;
 import io.oncall.alert.diagnosis.model.*;
 import io.oncall.alert.knowledge.*;
+import io.oncall.alert.llm.ChatClient;
+import io.oncall.alert.llm.LlmProperties;
 import io.oncall.alert.tools.*;
 import io.oncall.alert.tools.ToolModels.*;
+import java.net.URI;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -257,6 +263,300 @@ class DiagnosisToolsFlowTest {
       }
   }
 
+  private void realMetric() throws Exception {
+    doAnswer(
+            call -> {
+              ToolRequest request = call.getArgument(1);
+              if (!"query_metrics".equals(request.tool())) return fixture(request);
+              return new ToolOutcome(
+                  "SUCCESS",
+                  "OK",
+                  "METRIC_OBSERVATION",
+                  "REAL_REMOTE",
+                  "订单错误率",
+                  List.of(new Observation("request_error_rate", "2", "%", Instant.now(), null)));
+            })
+        .when(connector)
+        .execute(any(), any());
+  }
+
+  private com.fasterxml.jackson.databind.node.ObjectNode proposal(KnowledgeSearch.Hit hit) {
+    var output = mapper.createObjectNode();
+    output
+        .putArray("possibleCauses")
+        .addObject()
+        .put("title", "可能存在连接池耗尽")
+        .put("reason", "需要核对连接池等待情况")
+        .putArray("evidenceIds")
+        .add(hit.chunkId());
+    output
+        .putArray("troubleshootingSteps")
+        .addObject()
+        .put("action", "检查连接池和慢查询")
+        .put("expectedObservation", "事发窗口的等待连接数和超时日志")
+        .putArray("knowledgeCitations")
+        .addObject()
+        .put("chunkId", hit.chunkId())
+        .put("quote", hit.textContent().substring(0, 16));
+    output.putArray("metricClaims");
+    return output;
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "valid",
+        "origin",
+        "service",
+        "name",
+        "value",
+        "unit",
+        "queryStartAt",
+        "queryEndAt"
+      })
+  void metricClaimsUseTheExactAuthorizedObservationAndNeverConfirmCause(String field)
+      throws Exception {
+    realMetric();
+    publish();
+    doAnswer(
+            call -> {
+              List<KnowledgeSearch.Hit> hits = call.getArgument(1);
+              List<Evidence> live = call.getArgument(2);
+              var proposal = proposal(hits.getFirst());
+              var claim =
+                  (com.fasterxml.jackson.databind.node.ObjectNode)
+                      parser.metricFacts(live).get(0).deepCopy();
+              claim.remove(List.of("sourceType", "observedAt"));
+              if (!"valid".equals(field)) {
+                claim.put(field, "forged-value");
+              }
+              proposal.withArray("metricClaims").add(claim);
+              return parser.parseIncident(proposal.toString(), hits, live);
+            })
+        .when(gateway)
+        .generate(any(), anyList(), anyList());
+    String id = start();
+    worker.dispatch();
+    var view = api("/diagnoses/" + id, "GET", null, 200);
+    assertThat(view.path("status").asText()).isEqualTo("PARTIAL");
+    assertThat(view.path("errorCode").asText()).isEqualTo("DIAGNOSIS_EVIDENCE_INSUFFICIENT");
+    var report = view.path("report");
+    assertThat(report.toString()).doesNotContain("forged-value");
+    assertThat(report.path("confirmedFacts")).hasSize(1);
+    var fact = report.path("confirmedFacts").get(0);
+    var source =
+        api("/diagnoses/" + id + "/evidence", "GET", null, 200)
+            .valueStream()
+            .filter(item -> item.path("evidenceId").equals(fact.path("evidenceId")))
+            .findFirst()
+            .orElseThrow();
+    assertThat(fact.path("name").asText()).isEqualTo("request_error_rate");
+    assertThat(fact.path("value").asText()).isEqualTo("2");
+    assertThat(fact.path("unit").asText()).isEqualTo("%");
+    assertThat(fact.path("queryStartAt")).isEqualTo(source.path("queryStartAt"));
+    assertThat(fact.path("queryEndAt")).isEqualTo(source.path("queryEndAt"));
+    assertThat(report.path("possibleCauses").get(0).path("evidenceIds")).isEmpty();
+    assertThat(report.path("possibleCauses").get(0).path("evidenceSupport").asText())
+        .contains("没有可核验");
+    assertThat(report.path("troubleshootingSteps").get(0).path("knowledgeCitation").path("chunkId"))
+        .isEqualTo(report.path("knowledgeSources").get(0).path("chunkId"));
+    assertThat(report.path("knowledgeSources").get(0).path("versionId").asText()).isNotBlank();
+    assertThat(report.path("missingEvidence").toString().contains("不一致"))
+        .isEqualTo(!"valid".equals(field));
+  }
+
+  @Test
+  void expiredMetricDuringModelGenerationCannotBePublished() throws Exception {
+    realMetric();
+    publish();
+    doAnswer(
+            call -> {
+              List<KnowledgeSearch.Hit> hits = call.getArgument(1);
+              List<Evidence> live = call.getArgument(2);
+              var metric =
+                  live.stream()
+                      .filter(item -> "METRIC_OBSERVATION".equals(item.sourceType()))
+                      .findFirst()
+                      .orElseThrow();
+              jdbc.update(
+                  "UPDATE tool_evidence SET expiry_at=? WHERE id=?",
+                  Timestamp.from(Instant.now().minusSeconds(1)),
+                  metric.evidenceId());
+              return parser.parseIncident(proposal(hits.getFirst()).toString(), hits, live);
+            })
+        .when(gateway)
+        .generate(any(), anyList(), anyList());
+    String id = start();
+    worker.dispatch();
+    var view = api("/diagnoses/" + id, "GET", null, 200);
+    assertThat(view.path("errorCode").asText()).isEqualTo("DIAGNOSIS_EVIDENCE_REVOKED");
+    assertThat(view.path("report").isNull()).isTrue();
+    assertThat(replay(id)).contains("event:terminal", "FAILED").doesNotContain("连接池耗尽");
+  }
+
+  @Test
+  void knowledgeVersionWithdrawnAfterRetrievalNeverReachesModel() throws Exception {
+    publish();
+    doAnswer(
+            call -> {
+              ToolRequest request = call.getArgument(1);
+              jdbc.update(
+                  "UPDATE kb_document SET active_version_id=NULL WHERE active_version_id IS NOT NULL");
+              return fixture(request);
+            })
+        .when(connector)
+        .execute(any(), any());
+    String id = start();
+    worker.dispatch();
+    var view = api("/diagnoses/" + id, "GET", null, 200);
+    assertThat(view.path("status").asText()).isEqualTo("FAILED");
+    assertThat(view.path("errorCode").asText()).isEqualTo("DIAGNOSIS_EVIDENCE_REVOKED");
+    assertThat(view.path("report").isNull()).isTrue();
+    verify(gateway, never()).generate(any(), anyList(), anyList());
+  }
+
+  @Test
+  void runbookAloneStaysPartialAndInventedQuoteIsDropped() throws Exception {
+    publish();
+    doAnswer(
+            call -> {
+              List<KnowledgeSearch.Hit> hits = call.getArgument(1);
+              List<Evidence> live = call.getArgument(2);
+              var proposal = proposal(hits.getFirst());
+              var citation =
+                  (com.fasterxml.jackson.databind.node.ObjectNode)
+                      proposal.at("/troubleshootingSteps/0/knowledgeCitations/0");
+              citation.put("quote", "invented runbook quote");
+              return parser.parseIncident(proposal.toString(), hits, live);
+            })
+        .when(gateway)
+        .generate(any(), anyList(), anyList());
+    String id = start();
+    worker.dispatch();
+    var view = api("/diagnoses/" + id, "GET", null, 200);
+    assertThat(view.path("status").asText()).isEqualTo("PARTIAL");
+    var report = view.path("report");
+    assertThat(report.path("confirmedFacts")).isEmpty();
+    assertThat(report.path("knowledgeSources")).isEmpty();
+    assertThat(report.path("troubleshootingSteps").get(0).has("knowledgeCitation")).isFalse();
+    assertThat(report.path("missingEvidence").toString()).contains("摘录未在");
+    assertThat(report.toString()).doesNotContain("invented runbook quote");
+    assertThat(replay(id)).contains("event:terminal", "PARTIAL").doesNotContain("连接池耗尽");
+    assertThat(replay(id).split("event:terminal", -1)).hasSize(2);
+    verify(gateway, times(1)).generate(any(), anyList(), anyList());
+  }
+
+  private String replay(String id) throws Exception {
+    long cursor =
+        jdbc.queryForObject(
+            "SELECT MAX(sequence_id) FROM diagnosis_event WHERE session_id=? AND status='GENERATING'",
+            Long.class,
+            id);
+    var stream =
+        mvc.perform(
+                get("/api/v1/diagnoses/" + id + "/events")
+                    .header("Last-Event-ID", Long.toString(cursor))
+                    .with(httpBasic("admin", "test-admin-password")))
+            .andReturn();
+    stream.getAsyncResult(4000);
+    return stream.getResponse().getContentAsString();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void modelCannotCiteUnknownOrOtherSessionToolEvidence(boolean foreignSession) throws Exception {
+    realMetric();
+    String reference = UUID.randomUUID().toString();
+    if (foreignSession) {
+      String original = start();
+      worker.dispatch();
+      reference =
+          api("/diagnoses/" + original + "/evidence", "GET", null, 200)
+              .valueStream()
+              .filter(item -> "METRIC_OBSERVATION".equals(item.path("sourceType").asText()))
+              .findFirst()
+              .orElseThrow()
+              .path("evidenceId")
+              .asText();
+    }
+    String citationId = reference;
+    publish();
+    doAnswer(
+            call -> {
+              List<KnowledgeSearch.Hit> hits = call.getArgument(1);
+              List<Evidence> live = call.getArgument(2);
+              var proposal = proposal(hits.getFirst());
+              ((com.fasterxml.jackson.databind.node.ArrayNode)
+                      proposal.at("/possibleCauses/0/evidenceIds"))
+                  .add(citationId);
+              return parser.parseIncident(proposal.toString(), hits, live);
+            })
+        .when(gateway)
+        .generate(any(), anyList(), anyList());
+    String id = start();
+    worker.dispatch();
+    var view = api("/diagnoses/" + id, "GET", null, 200);
+    assertThat(view.path("status").asText()).isEqualTo("FAILED");
+    assertThat(view.path("errorCode").asText()).isEqualTo("DIAGNOSIS_REPORT_REFERENCE_UNKNOWN");
+    assertThat(view.path("report").isNull()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @EnabledIfEnvironmentVariable(named = "ONCALL_REAL_MODEL_TEST", matches = "true")
+  void sampleActualLocalModelThroughIncidentApi(boolean metricFixture) throws Exception {
+    if (metricFixture) realMetric();
+    publish();
+    var properties =
+        new LlmProperties(
+            true,
+            LlmProperties.Provider.LOCAL,
+            URI.create("http://127.0.0.1:11434/v1/chat/completions"),
+            "qwen3:1.7b",
+            "",
+            null,
+            "",
+            "",
+            120,
+            512);
+    var actual =
+        new DiagnosisModelGateway(new ChatClient(properties, mapper), properties, parser, mapper);
+    when(gateway.model()).thenReturn(actual.model());
+    when(gateway.promptVersion()).thenReturn(actual.promptVersion());
+    doAnswer(call -> actual.generate(call.getArgument(0), call.getArgument(1), call.getArgument(2)))
+        .when(gateway)
+        .generate(any(), anyList(), anyList());
+    String id = start();
+    worker.dispatch();
+    var view = api("/diagnoses/" + id, "GET", null, 200);
+    var report = view.path("report");
+    var evidence = api("/diagnoses/" + id + "/evidence", "GET", null, 200);
+    var sample = mapper.createObjectNode().put("metricFixture", metricFixture);
+    sample.set("diagnosis", view);
+    sample.set("toolEvidence", evidence);
+    System.out.println("FR025_REAL_SAMPLE " + sample);
+    assertThat(view.path("status").asText()).isEqualTo("PARTIAL");
+    assertThat(report.path("missingEvidence")).isNotEmpty();
+    assertThat(report.toString()).doesNotContain("heap_used_bytes", "health_status");
+    assertThat(report.path("confirmedFacts")).hasSize(metricFixture ? 1 : 0);
+    for (var fact : report.path("confirmedFacts")) {
+      var source =
+          evidence
+              .valueStream()
+              .filter(item -> item.path("evidenceId").equals(fact.path("evidenceId")))
+              .findFirst()
+              .orElseThrow();
+      assertThat(fact.path("origin")).isEqualTo(source.path("origin"));
+      assertThat(fact.path("service")).isEqualTo(source.path("service"));
+      assertThat(fact.path("queryStartAt")).isEqualTo(source.path("queryStartAt"));
+      assertThat(fact.path("queryEndAt")).isEqualTo(source.path("queryEndAt"));
+      assertThat(fact.path("name")).isEqualTo(source.at("/observations/0/name"));
+      assertThat(fact.path("observedAt")).isEqualTo(source.at("/observations/0/observedAt"));
+      assertThat(fact.path("value").asText()).isEqualTo("2");
+      assertThat(fact.path("unit").asText()).isEqualTo("%");
+    }
+  }
+
   @Test
   void noKnowledgeStillShowsRealToolFactsWithoutModelGuess() throws Exception {
     String id = start();
@@ -264,6 +564,8 @@ class DiagnosisToolsFlowTest {
     var view = api("/diagnoses/" + id, "GET", null, 200);
     assertThat(view.path("status").asText()).isEqualTo("PARTIAL");
     assertThat(view.path("report").path("possibleCauses")).isEmpty();
+    assertThat(view.path("report").path("confirmedFacts")).isEmpty();
+    assertThat(view.path("report").path("missingEvidence")).isNotEmpty();
     assertThat(view.path("report").path("toolSources")).hasSize(3);
     verify(gateway, never()).generate(any(), anyList());
     verify(gateway, never()).generate(any(), anyList(), anyList());
@@ -316,6 +618,105 @@ class DiagnosisToolsFlowTest {
     var hidden = api("/diagnoses/" + id, "GET", null, 200);
     assertThat(hidden.path("report").isNull()).isTrue();
     assertThat(hidden.toString()).doesNotContain("摘要包含来自工具");
+  }
+
+  @Test
+  void expiredObservationsHideBothApiCopiesAndDependentReport() throws Exception {
+    String id = start();
+    worker.dispatch();
+    String path = "/diagnoses/" + id;
+    var fresh = api(path + "/evidence", "GET", null, 200);
+    assertThat(fresh).hasSize(3);
+    for (var item : fresh) {
+      assertThat(item.path("sensitivity").asText()).isEqualTo("INTERNAL");
+      assertThat(Instant.parse(item.path("expiryAt").asText())).isAfter(Instant.now());
+    }
+    jdbc.update(
+        "UPDATE tool_evidence SET expiry_at=? WHERE session_id=?",
+        Timestamp.from(Instant.now().minusSeconds(1)),
+        id);
+    for (var item : api(path + "/evidence", "GET", null, 200)) {
+      assertThat(item.path("current").asBoolean()).isFalse();
+      assertThat(item.path("summary").isNull()).isTrue();
+      assertThat(item.path("resultHash").isNull()).isTrue();
+      assertThat(item.path("observations")).isEmpty();
+    }
+    for (var call : api(path + "/tool-calls", "GET", null, 200)) {
+      if (!Set.of("SUCCESS", "PARTIAL").contains(call.path("status").asText())) continue;
+      assertThat(call.path("current").asBoolean()).isFalse();
+      assertThat(call.path("summary").isNull()).isTrue();
+      assertThat(call.path("observations")).isEmpty();
+    }
+    var diagnosis = api(path, "GET", null, 200);
+    assertThat(diagnosis.path("report").isNull()).isTrue();
+    assertThat(diagnosis.path("errorCode").asText()).isEqualTo("DIAGNOSIS_EVIDENCE_REVOKED");
+  }
+
+  @Test
+  void sensitiveObservationIsHiddenFromScopedOperatorAndTheirModel() throws Exception {
+    jdbc.update(
+        "UPDATE managed_user SET services_json=?,environments_json=? WHERE username=?",
+        "[\"oncall-alert-service\"]",
+        "[\"dev\"]",
+        "operator");
+    doReturn(
+            new ToolOutcome(
+                "SUCCESS",
+                "OK",
+                "LOG_SAMPLE",
+                "REAL_REMOTE",
+                "sensitive log marker",
+                List.of(
+                    new Observation("message", "sensitive payload", null, Instant.now(), null))))
+        .when(connector)
+        .execute(
+            any(), argThat(request -> request != null && "search_logs".equals(request.tool())));
+    String id = start();
+    worker.dispatch();
+    String path = "/diagnoses/" + id;
+    assertThat(api(path + "/evidence", "GET", null, 200).toString()).contains("sensitive payload");
+    for (String suffix : List.of("/evidence", "/tool-calls", "")) {
+      var response =
+          mvc.perform(
+                  get("/api/v1" + path + suffix)
+                      .with(httpBasic("operator", "test-operator-password")))
+              .andReturn()
+              .getResponse();
+      assertThat(response.getStatus()).isEqualTo(200);
+      assertThat(response.getContentAsString())
+          .doesNotContain("sensitive log marker", "sensitive payload");
+      if (suffix.isEmpty())
+        assertThat(
+                mapper.readTree(response.getContentAsString()).path("data").path("report").isNull())
+            .isTrue();
+    }
+    clearInvocations(connector, gateway);
+    publish();
+    var started =
+        mvc.perform(
+                post("/api/v1/incidents/" + incident + "/diagnoses")
+                    .with(httpBasic("operator", "test-operator-password"))
+                    .header("X-OnCall-Client", "web")
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType("application/json")
+                    .content("{\"expectedVersion\":0}"))
+            .andReturn()
+            .getResponse();
+    assertThat(started.getStatus()).isEqualTo(202);
+    worker.dispatch();
+    verify(connector, never())
+        .execute(
+            any(),
+            argThat(request -> Set.of("search_logs", "query_traces").contains(request.tool())));
+    verify(gateway)
+        .generate(
+            any(),
+            anyList(),
+            argThat(
+                evidence ->
+                    evidence.size() == 3
+                        && evidence.stream()
+                            .allMatch(item -> "INTERNAL".equals(item.sensitivity()))));
   }
 
   @Test

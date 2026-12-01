@@ -14,14 +14,18 @@ import java.util.concurrent.Flow;
 final class SafeToolHttp {
   static final int MAX_BYTES = 256 * 1024;
   private final ObjectMapper mapper;
+  private final Duration timeout;
   private final HttpClient client =
       HttpClient.newBuilder()
           .connectTimeout(Duration.ofSeconds(2))
           .followRedirects(HttpClient.Redirect.NEVER)
           .build();
 
-  SafeToolHttp(ObjectMapper mapper) {
+  SafeToolHttp(ObjectMapper mapper, int timeoutMs) {
+    if (timeoutMs < 5000 || timeoutMs > 10000)
+      throw new IllegalArgumentException("Tool timeout must be 5–10 seconds");
     this.mapper = mapper;
+    this.timeout = Duration.ofMillis(timeoutMs);
   }
 
   JsonNode get(URI uri) {
@@ -36,9 +40,7 @@ final class SafeToolHttp {
     CompletableFuture<HttpResponse<byte[]>> pending = null;
     try {
       var builder =
-          HttpRequest.newBuilder(uri)
-              .timeout(Duration.ofSeconds(5))
-              .header("Accept", "application/json");
+          HttpRequest.newBuilder(uri).timeout(timeout).header("Accept", "application/json");
       if (body == null) builder.GET();
       else {
         byte[] bytes = mapper.writeValueAsBytes(body);
@@ -48,7 +50,7 @@ final class SafeToolHttp {
             .POST(HttpRequest.BodyPublishers.ofByteArray(bytes));
       }
       pending = client.sendAsync(builder.build(), ignored -> new LimitedBody());
-      var response = pending.get(5, TimeUnit.SECONDS);
+      var response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
       if (response.statusCode() >= 300 && response.statusCode() < 400)
         throw failure("TOOL_REDIRECT_REJECTED");
       if (response.statusCode() < 200 || response.statusCode() >= 300)
@@ -57,6 +59,7 @@ final class SafeToolHttp {
         return mapper
             .reader()
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .readTree(response.body());
       } catch (Exception ignored) {
         throw failure("TOOL_INVALID_RESPONSE");

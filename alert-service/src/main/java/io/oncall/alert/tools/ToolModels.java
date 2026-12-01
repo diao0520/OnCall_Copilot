@@ -43,7 +43,20 @@ public final class ToolModels {
       Instant to,
       int limit,
       String selector,
-      String keyword) {}
+      String keyword,
+      int sampleIntervalSeconds) {
+    public ToolRequest(
+        String service,
+        String environment,
+        String tool,
+        Instant from,
+        Instant to,
+        int limit,
+        String selector,
+        String keyword) {
+      this(service, environment, tool, from, to, limit, selector, keyword, 30);
+    }
+  }
 
   public record Observation(
       String name, String value, String unit, Instant observedAt, String traceId) {}
@@ -101,5 +114,7 @@ public final class ToolModels {
       Instant queryEndAt,
       String resultHash,
       List<Observation> observations,
-      boolean current) {}
+      boolean current,
+      String sensitivity,
+      Instant expiryAt) {}
 }

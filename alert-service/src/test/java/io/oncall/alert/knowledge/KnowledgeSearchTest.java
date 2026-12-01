@@ -133,6 +133,104 @@ class KnowledgeSearchTest {
   }
 
   @Test
+  void bm25AndSparseSearchChineseAndRetainAuthorizationAndSessionFilters() throws Exception {
+    String allowed = upload("order-service", "dev", "# 连接池\n连接池耗尽检查长事务", "SCOPE");
+    upload("order-service", "dev", "# 私有\n连接池密码", "OWNER");
+    upload("payment-service", "prod", "# 生产\n连接池配置", "SCOPE");
+    for (String strategy : List.of("BM25", "SPARSE")) {
+      var response =
+          mvc.perform(
+                  post("/api/v1/knowledge/search")
+                      .with(httpBasic("operator", "test-operator-password"))
+                      .header("X-OnCall-Client", "web")
+                      .contentType("application/json")
+                      .content(
+                          mapper.writeValueAsBytes(
+                              Map.of(
+                                  "query",
+                                  "连接池",
+                                  "service",
+                                  "order-service",
+                                  "environment",
+                                  "dev",
+                                  "strategy",
+                                  strategy,
+                                  "allowFallback",
+                                  false))))
+              .andReturn()
+              .getResponse();
+      assertThat(response.getStatus()).isEqualTo(200);
+      var data = mapper.readTree(response.getContentAsString()).get("data");
+      assertThat(data.get("strategy").asText()).isEqualTo("BM25_V1");
+      assertThat(data.get("degraded").asBoolean()).isFalse();
+      assertThat(data.get("items")).hasSize(1);
+      assertThat(data.get("items").get(0).get("docId").asText()).isEqualTo(allowed);
+      assertThat(data.get("items").get(0).get("score").asDouble()).isPositive();
+      assertThat(data.get("retrievalSessionId").asText()).isNotBlank();
+    }
+    jdbc.update("UPDATE kb_document SET effective_to='2001-01-01 00:00:00' WHERE id=?", allowed);
+    var response =
+        mvc.perform(
+                post("/api/v1/knowledge/search")
+                    .with(httpBasic("operator", "test-operator-password"))
+                    .header("X-OnCall-Client", "web")
+                    .contentType("application/json")
+                    .content(
+                        mapper.writeValueAsBytes(
+                            Map.of(
+                                "query",
+                                "连接池",
+                                "service",
+                                "order-service",
+                                "environment",
+                                "dev",
+                                "strategy",
+                                "BM25"))))
+            .andReturn()
+            .getResponse();
+    assertThat(mapper.readTree(response.getContentAsString()).get("data").get("items")).isEmpty();
+  }
+
+  @Test
+  void sparseRankingIncludesChunksPastVectorCandidateLimit() throws Exception {
+    String id = upload("order-service", "dev", "# Guide\nordinary text", "SCOPE");
+    String version =
+        jdbc.queryForObject(
+            "SELECT active_version_id FROM kb_document WHERE id=?", String.class, id);
+    for (int i = 2; i <= 1002; i++) {
+      jdbc.update(
+          "INSERT INTO kb_chunk_meta(id,document_version_id,chunk_no,section_title,start_line,end_line,text_content,text_sha256,created_at) VALUES(?,?,?,'extra',1,1,?,'hash',CURRENT_TIMESTAMP)",
+          "sparse-extra-" + i,
+          version,
+          i,
+          i == 1002 ? "needleunique" : "ordinary text");
+    }
+    var response =
+        mvc.perform(
+                post("/api/v1/knowledge/search")
+                    .with(httpBasic("operator", "test-operator-password"))
+                    .header("X-OnCall-Client", "web")
+                    .contentType("application/json")
+                    .content(
+                        mapper.writeValueAsBytes(
+                            Map.of(
+                                "query",
+                                "needleunique",
+                                "service",
+                                "order-service",
+                                "environment",
+                                "dev",
+                                "strategy",
+                                "SPARSE"))))
+            .andReturn()
+            .getResponse();
+    assertThat(response.getStatus()).isEqualTo(200);
+    var items = mapper.readTree(response.getContentAsString()).get("data").get("items");
+    assertThat(items).hasSize(1);
+    assertThat(items.get(0).get("chunkId").asText()).isEqualTo("sparse-extra-1002");
+  }
+
+  @Test
   void termsAreSplitAndSqlWildcardsAreLiteral() throws Exception {
     upload("order-service", "dev", "# Connection\nHikariPool connection exhausted", "SCOPE");
     assertThat(

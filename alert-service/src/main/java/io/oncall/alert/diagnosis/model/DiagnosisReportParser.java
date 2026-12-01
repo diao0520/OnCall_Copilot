@@ -8,6 +8,7 @@ import io.oncall.alert.knowledge.KnowledgeSearch;
 import io.oncall.alert.tools.ToolModels.Evidence;
 import io.oncall.common.BusinessException;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.*;
 import org.springframework.stereotype.Component;
 
@@ -44,6 +45,205 @@ public class DiagnosisReportParser {
 
   public JsonNode parse(String text, List<KnowledgeSearch.Hit> evidence) {
     return parse(text, evidence, List.of());
+  }
+
+  private static final Set<String> METRIC_FIELDS =
+      Set.of(
+          "evidenceId", "origin", "service", "name", "value", "unit", "queryStartAt", "queryEndAt");
+
+  public JsonNode incidentSchema(List<KnowledgeSearch.Hit> evidence, List<Evidence> live) {
+    var knowledge = authorizedEvidence(evidence);
+    var tools = authorizedTools(live, knowledge.keySet());
+    var ids = new ArrayList<>(knowledge.keySet());
+    ids.addAll(tools.keySet());
+    var cause =
+        object(
+            Map.of(
+                "title",
+                string(200),
+                "reason",
+                string(350),
+                "evidenceIds",
+                list(enumeration(ids.toArray(String[]::new)), 0, 5)));
+    var citation =
+        object(
+            Map.of(
+                "chunkId",
+                enumeration(knowledge.keySet().toArray(String[]::new)),
+                "quote",
+                string(260)));
+    var step =
+        object(
+            Map.of(
+                "action",
+                string(350),
+                "expectedObservation",
+                string(350),
+                "knowledgeCitations",
+                list(citation, 0, 1)));
+    var facts = metricFacts(live);
+    Map<String, Object> metric = new TreeMap<>();
+    METRIC_FIELDS.forEach(key -> metric.put(key, string(180)));
+    if (!facts.isEmpty()) {
+      var metricIds = new LinkedHashSet<String>();
+      facts.forEach(fact -> metricIds.add(fact.path("evidenceId").asText()));
+      metric.put("evidenceId", enumeration(metricIds.toArray(String[]::new)));
+    }
+    return mapper.valueToTree(
+        object(
+            Map.of(
+                "possibleCauses", list(cause, 0, 1),
+                "troubleshootingSteps", list(step, 1, 2),
+                "metricClaims", list(object(metric), 0, facts.isEmpty() ? 0 : 1))));
+  }
+
+  public ObjectNode parseIncident(
+      String text, List<KnowledgeSearch.Hit> evidence, List<Evidence> live) {
+    if (text == null || text.isBlank()) throw invalid("EMPTY");
+    if (text.length() > 32768) throw invalid("TOO_LARGE");
+    var knowledge = authorizedEvidence(evidence);
+    var tools = authorizedTools(live, knowledge.keySet());
+    var node = singleJson(text);
+    fields(node, Set.of("possibleCauses", "troubleshootingSteps", "metricClaims"));
+    var report = mapper.createObjectNode().put("summary", "证据不足，当前无法确认根因。");
+    var facts = metricFacts(live);
+    report.set("confirmedFacts", facts);
+    var missing = report.putArray("missingEvidence");
+    var usedTools = new LinkedHashSet<String>();
+    facts.forEach(fact -> usedTools.add(fact.path("evidenceId").asText()));
+    boolean metricMismatch = false;
+    for (var claim : array(node, "metricClaims", 0, 1)) {
+      fields(claim, METRIC_FIELDS);
+      METRIC_FIELDS.forEach(key -> text(claim, key, 180));
+      String id = claim.path("evidenceId").asText();
+      if (!tools.containsKey(id)) throw invalid("REFERENCE_UNKNOWN");
+      if (facts
+          .valueStream()
+          .noneMatch(
+              fact ->
+                  METRIC_FIELDS.stream().allMatch(key -> fact.path(key).equals(claim.path(key))))) {
+        metricMismatch = true;
+      }
+    }
+    if (metricMismatch) missing.add("模型提出的指标与已读取证据不一致，请核对来源、指标、数值、单位和查询窗口。");
+    var factIds = Set.copyOf(usedTools);
+    var causes = report.putArray("possibleCauses");
+    for (var cause : array(node, "possibleCauses", 0, 1)) {
+      fields(cause, Set.of("title", "reason", "evidenceIds"));
+      text(cause, "title", 200);
+      text(cause, "reason", 350);
+      var output =
+          causes
+              .addObject()
+              .put("title", cause.path("title").asText())
+              .put("reason", cause.path("reason").asText())
+              .put("confidence", "LOW");
+      var ids = output.putArray("evidenceIds");
+      var seen = new HashSet<String>();
+      for (var reference : array(cause, "evidenceIds", 0, 5)) {
+        String id = scalar(reference, 100);
+        if (!seen.add(id)) throw invalid("REFERENCE_DUPLICATE");
+        if (knowledge.containsKey(id)) continue;
+        var tool = tools.get(id);
+        if (tool == null) throw invalid("REFERENCE_UNKNOWN");
+        if (factIds.contains(id)
+            || real(tool)
+                && "SUCCESS".equals(tool.status())
+                && Set.of("TRACE_OBSERVATION", "LOG_SAMPLE").contains(tool.sourceType())) {
+          ids.add(id);
+          usedTools.add(id);
+        }
+      }
+      output.put(
+          "evidenceSupport",
+          ids.isEmpty() ? "当前没有可核验的本次事件观测可供复核该假设。" : "引用可回查到采集时的观测。请人工核对时间关联、反例及这些观测是否支持该假设。");
+    }
+    var steps = report.putArray("troubleshootingSteps");
+    var usedKnowledge = new LinkedHashSet<String>();
+    for (var step : array(node, "troubleshootingSteps", 1, 2)) {
+      fields(step, Set.of("action", "expectedObservation", "knowledgeCitations"));
+      text(step, "action", 350);
+      text(step, "expectedObservation", 350);
+      var output =
+          steps
+              .addObject()
+              .put("order", steps.size())
+              .put("riskLevel", "LOW")
+              .put("action", step.path("action").asText())
+              .put("expectedObservation", step.path("expectedObservation").asText());
+      for (var citation : array(step, "knowledgeCitations", 0, 1)) {
+        fields(citation, Set.of("chunkId", "quote"));
+        String id = scalar(citation.path("chunkId"), 100);
+        String quote = scalar(citation.path("quote"), 260);
+        var hit = knowledge.get(id);
+        if (hit == null) throw invalid("REFERENCE_UNKNOWN");
+        if (quote.length() < 8 || !shownKnowledgeText(hit, !live.isEmpty()).contains(quote)) {
+          missing.add("排查建议的摘录未在提供给模型的知识切片中核对成功。");
+        } else {
+          output.set("knowledgeCitation", citation);
+          usedKnowledge.add(id);
+        }
+      }
+    }
+    if (facts.isEmpty()) missing.add("缺少可核对的本次事件监控指标和查询窗口。");
+    missing.add("需核对事发窗口内独立的相关组件指标、日志或链路，以及能证实或反驳根因的关联。");
+    report.putArray("limitations").add("根因假设与排查建议的语义相关性需人工复核。");
+    var sources = report.putArray("knowledgeSources");
+    for (String id : usedKnowledge) {
+      var hit = knowledge.get(id);
+      sources
+          .addObject()
+          .put("documentId", hit.docId())
+          .put("versionId", hit.versionId())
+          .put("chunkId", id)
+          .put("title", hit.title())
+          .put("startLine", hit.startLine())
+          .put("endLine", hit.endLine());
+    }
+    report.set("toolSources", toolSources(usedTools.stream().map(tools::get).toList()));
+    return report;
+  }
+
+  static String shownKnowledgeText(KnowledgeSearch.Hit hit, boolean withTools) {
+    String content = hit.textContent();
+    int end = Math.min(content.length(), withTools ? 700 : 1200);
+    if (end > 0 && Character.isHighSurrogate(content.charAt(end - 1))) end--;
+    return content.substring(0, end);
+  }
+
+  public ArrayNode metricFacts(List<Evidence> evidence) {
+    var facts = mapper.createArrayNode();
+    for (var item : evidence) {
+      if (!"METRIC_OBSERVATION".equals(item.sourceType()) || !real(item)) continue;
+      for (var value : item.observations().stream().limit(3).toList()) {
+        if (value.observedAt() == null
+            || !validEvidenceText(value.name(), 60)
+            || !validEvidenceText(value.unit(), 30)
+            || !validEvidenceText(value.value(), 180)) continue;
+        try {
+          new BigDecimal(value.value());
+        } catch (NumberFormatException invalidNumber) {
+          continue;
+        }
+        facts
+            .addObject()
+            .put("evidenceId", item.evidenceId())
+            .put("sourceType", item.sourceType())
+            .put("origin", item.origin())
+            .put("service", item.service())
+            .put("name", value.name())
+            .put("value", value.value())
+            .put("unit", value.unit())
+            .put("queryStartAt", item.queryStartAt().toString())
+            .put("queryEndAt", item.queryEndAt().toString())
+            .put("observedAt", value.observedAt().toString());
+      }
+    }
+    return facts;
+  }
+
+  static boolean real(Evidence item) {
+    return Set.of("REAL_REMOTE", "REAL_LOCAL").contains(item.origin());
   }
 
   public JsonNode parse(

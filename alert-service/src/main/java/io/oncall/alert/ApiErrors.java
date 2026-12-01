@@ -11,6 +11,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 public class ApiErrors {
@@ -18,7 +19,8 @@ public class ApiErrors {
 
   @ExceptionHandler(BusinessException.class)
   ResponseEntity<?> business(BusinessException e, HttpServletRequest request) {
-    return error(e.status(), e.code(), e.getMessage(), request);
+    return ResponseEntity.status(e.status())
+        .body(ApiResponse.of(e.code(), e.getMessage(), e.details(), RequestContext.id(request)));
   }
 
   @ExceptionHandler({
@@ -30,6 +32,11 @@ public class ApiErrors {
   })
   ResponseEntity<?> validation(Exception e, HttpServletRequest request) {
     return error(400, "VALIDATION_FAILED", "请求字段或格式不合法", request);
+  }
+
+  @ExceptionHandler(MaxUploadSizeExceededException.class)
+  ResponseEntity<?> multipartLimit(MaxUploadSizeExceededException e, HttpServletRequest request) {
+    return error(413, "DOCUMENT_TOO_LARGE", "文档上传请求超过大小上限", request);
   }
 
   @ExceptionHandler(DataAccessException.class)

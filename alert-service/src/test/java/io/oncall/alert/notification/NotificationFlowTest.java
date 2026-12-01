@@ -1,7 +1,11 @@
 package io.oncall.alert.notification;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import io.oncall.alert.notification.internal.NoticeDeliveryRepository;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
@@ -9,8 +13,11 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -26,9 +33,12 @@ import org.springframework.transaction.support.TransactionTemplate;
       "oncall.messaging.mode=local",
       "oncall.notification.enabled=false"
     })
+@AutoConfigureMockMvc
 class NotificationFlowTest {
   @Autowired JdbcTemplate jdbc;
+  @Autowired MockMvc mvc;
   @Autowired NotificationTasks tasks;
+  @Autowired NotificationPolicy policy;
   @Autowired PlatformTransactionManager manager;
   private final NotificationProperties enabled =
       new NotificationProperties(
@@ -43,6 +53,9 @@ class NotificationFlowTest {
   void reset() {
     jdbc.update("DELETE FROM notification_task");
     jdbc.update("DELETE FROM incident");
+    jdbc.update(
+        "UPDATE notification_channel_gate SET paused=FALSE,version=0,updated_by=NULL,updated_at=NULL");
+    jdbc.update("DELETE FROM reliability_audit WHERE target_id='WECOM'");
     resetGate();
   }
 
@@ -66,11 +79,92 @@ class NotificationFlowTest {
   }
 
   private NotificationWorker worker(NotificationSender sender) {
-    return new NotificationWorker(jdbc, sender, enabled, manager);
+    return new NotificationWorker(
+        new NoticeDeliveryRepository(jdbc), sender, enabled, manager, policy);
   }
 
   private String status() {
     return jdbc.queryForObject("SELECT status FROM notification_task", String.class);
+  }
+
+  @Test
+  void channelAdminPausesNewClaimsAndResumeKeepsTaskAndAudit() throws Exception {
+    String path = "/api/v1/admin/notification-channels/wecom";
+    var operator = httpBasic("operator", "test-operator-password");
+    var admin = httpBasic("admin", "test-admin-password");
+    assertThat(mvc.perform(get(path).with(operator)).andReturn().getResponse().getStatus())
+        .isEqualTo(403);
+    var initial = mvc.perform(get(path).with(admin)).andReturn().getResponse();
+    assertThat(initial.getStatus()).isEqualTo(200);
+    assertThat(initial.getContentAsString())
+        .contains("\"runtimeEnabled\":false", "\"paused\":false")
+        .doesNotContain("wecomWebhook", "qyapi", "key=");
+    String pause =
+        """
+        {"paused":true,"expectedVersion":0,"reason":"Hold synthetic delivery"}
+        """;
+    assertThat(
+            mvc.perform(
+                    put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(pause))
+                .andReturn()
+                .getResponse()
+                .getStatus())
+        .isEqualTo(403);
+    assertThat(
+            mvc.perform(
+                    put(path)
+                        .with(admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-OnCall-Client", "web")
+                        .content(pause))
+                .andReturn()
+                .getResponse()
+                .getStatus())
+        .isEqualTo(200);
+    assertThat(
+            mvc.perform(
+                    put(path)
+                        .with(admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-OnCall-Client", "web")
+                        .content(pause))
+                .andReturn()
+                .getResponse()
+                .getStatus())
+        .isEqualTo(409);
+
+    enqueue(incident());
+    var calls = new AtomicInteger();
+    var worker =
+        worker(
+            message -> {
+              calls.incrementAndGet();
+              return new NotificationSender.Result(NotificationSender.Outcome.SENT, "OK");
+            });
+    worker.dispatch();
+    assertThat(status()).isEqualTo("PENDING");
+    assertThat(calls).hasValue(0);
+    assertThat(
+            mvc.perform(
+                    put(path)
+                        .with(admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-OnCall-Client", "web")
+                        .content(
+                            """
+          {"paused":false,"expectedVersion":1,"reason":"Resume synthetic delivery"}
+          """))
+                .andReturn()
+                .getResponse()
+                .getStatus())
+        .isEqualTo(200);
+    worker.dispatch();
+    assertThat(status()).isEqualTo("SENT");
+    assertThat(calls).hasValue(1);
+    assertThat(
+            jdbc.queryForList(
+                "SELECT action FROM reliability_audit WHERE target_id='WECOM'", String.class))
+        .containsExactlyInAnyOrder("NOTIFICATION_CHANNEL_PAUSE", "NOTIFICATION_CHANNEL_RESUME");
   }
 
   @Test

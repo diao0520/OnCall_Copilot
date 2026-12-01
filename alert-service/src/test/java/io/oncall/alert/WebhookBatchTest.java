@@ -89,6 +89,9 @@ class WebhookBatchTest {
     assertThat(count("alert_delivery")).isEqualTo(2);
     assertThat(count("alert_event")).isEqualTo(2);
     assertThat(count("outbox_event")).isEqualTo(2);
+    assertThat(jdbc.queryForList("SELECT trace_id FROM outbox_event", String.class))
+        .hasSize(2)
+        .containsOnly(result.getResponse().getHeader("X-Request-Id"));
     assertThat(count("webhook_nonce")).isEqualTo(1);
     assertThat(count("incident")).isZero();
   }

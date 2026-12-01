@@ -353,6 +353,24 @@ class LlmClientTest {
   }
 
   @Test
+  void recognizesOnlyExplicitUsableProviderCostReceipts() {
+    String result = "{\"choices\":[{\"message\":{\"content\":\"ok\"}}],\"usage\":";
+    response =
+        result
+            + "{\"prompt_tokens\":1,\"completion_tokens\":2,\"cost\":2.123456789123,\"currency\":\"EUR\"}}";
+    var receipt = client().complete(input()).usage().costReceipt();
+    assertThat(receipt.amount()).isEqualByComparingTo("2.123456789123");
+    assertThat(receipt.currency()).isEqualTo("EUR");
+    for (String usage :
+        List.of(
+            "{\"cost\":2.75}", "{\"cost\":2.75,\"currency\":\"ZZZ\"}",
+            "{\"cost\":-2,\"currency\":\"USD\"}", "{\"cost\":2e100,\"currency\":\"USD\"}")) {
+      response = result + usage + "}";
+      assertThat(client().complete(input()).usage().costReceipt()).isNull();
+    }
+  }
+
+  @Test
   void usageMayBeAbsent() {
     response = "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}";
     assertThat(client().complete(input()).usage()).isNull();

@@ -1,6 +1,7 @@
 package io.oncall.alert;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.oncall.alert.platform.WebhookCapacityProbe;
 import io.oncall.common.ApiResponse;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
@@ -8,19 +9,36 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.InvalidMediaTypeException;
+import org.springframework.http.MediaType;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 public final class RequestContext extends OncePerRequestFilter {
+  static final int STANDARD_BODY_LIMIT = 1024 * 1024;
+  private static final Logger LOG = LoggerFactory.getLogger(RequestContext.class);
+  private static final OrRequestMatcher DOCUMENT_UPLOAD =
+      new OrRequestMatcher(
+          PathPatternRequestMatcher.withDefaults()
+              .matcher(HttpMethod.POST, "/api/v1/knowledge/documents"),
+          PathPatternRequestMatcher.withDefaults()
+              .matcher(HttpMethod.POST, "/api/v1/knowledge/documents/{id}/versions"));
   private final ObjectMapper mapper;
   private final int limit;
+  private final long documentRequestLimit;
   private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
 
   private record Window(long minute, int count) {}
 
-  public RequestContext(ObjectMapper mapper, int limit) {
+  public RequestContext(ObjectMapper mapper, int limit, long documentRequestLimit) {
     this.mapper = mapper;
     this.limit = limit;
+    this.documentRequestLimit = documentRequestLimit;
   }
 
   public static String id(HttpServletRequest request) {
@@ -32,17 +50,22 @@ public final class RequestContext extends OncePerRequestFilter {
       HttpServletRequest req, HttpServletResponse res, FilterChain chain)
       throws ServletException, IOException {
     String supplied = req.getHeader("X-Request-Id");
-    String id =
-        supplied != null && supplied.matches("[A-Za-z0-9._-]{1,100}")
-            ? supplied
-            : UUID.randomUUID().toString();
+    String valid = TraceContext.validId(supplied);
+    String id = valid == null ? UUID.randomUUID().toString() : valid;
     req.setAttribute("requestId", id);
     res.setHeader("X-Request-Id", id);
     MDC.put("requestId", id);
+    var probe = WebhookCapacityProbe.start(req, id);
     try {
-      if (req.getContentLengthLong() > WebhookController.MAX_BODY) {
-        reject(req, res, 413, "PAYLOAD_TOO_LARGE", "请求体不能超过 1 MB");
-        return;
+      if (req.getContentLengthLong() > STANDARD_BODY_LIMIT) {
+        if (!isDocumentUpload(req)) {
+          reject(req, res, 413, "PAYLOAD_TOO_LARGE", "请求体不能超过 1 MB");
+          return;
+        }
+        if (documentRequestLimit >= 0 && req.getContentLengthLong() > documentRequestLimit) {
+          reject(req, res, 413, "DOCUMENT_TOO_LARGE", "文档上传请求超过大小上限");
+          return;
+        }
       }
       long minute = Instant.now().getEpochSecond() / 60;
       windows.entrySet().removeIf(e -> e.getValue().minute() < minute);
@@ -67,8 +90,22 @@ public final class RequestContext extends OncePerRequestFilter {
         return;
       }
       chain.doFilter(req, res);
+      if (res.getStatus() == 202
+          && req.getRequestURI().startsWith(req.getContextPath() + "/api/v1/alerts/webhook/"))
+        LOG.debug("Webhook 接入已持久化");
     } finally {
+      if (probe != null) probe.response(res.getStatus());
       MDC.remove("requestId");
+    }
+  }
+
+  private boolean isDocumentUpload(HttpServletRequest request) {
+    String contentType = request.getContentType();
+    if (contentType == null || !DOCUMENT_UPLOAD.matches(request)) return false;
+    try {
+      return MediaType.MULTIPART_FORM_DATA.includes(MediaType.parseMediaType(contentType));
+    } catch (InvalidMediaTypeException invalid) {
+      return false;
     }
   }
 

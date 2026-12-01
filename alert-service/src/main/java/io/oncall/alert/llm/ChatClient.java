@@ -3,6 +3,7 @@ package io.oncall.alert.llm;
 import com.fasterxml.jackson.databind.*;
 import io.oncall.common.BusinessException;
 import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.net.http.*;
 import java.nio.ByteBuffer;
 import java.time.Duration;
@@ -29,7 +30,13 @@ public class ChatClient {
 
   public record Message(String role, String content) {}
 
-  public record Usage(Long inputTokens, Long outputTokens) {}
+  public record Usage(Long inputTokens, Long outputTokens, CostReceipt costReceipt) {
+    public Usage(Long inputTokens, Long outputTokens) {
+      this(inputTokens, outputTokens, null);
+    }
+  }
+
+  public record CostReceipt(BigDecimal amount, String currency) {}
 
   public record Completion(String content, String model, String provider, Usage usage) {}
 
@@ -84,7 +91,9 @@ public class ChatClient {
       JsonNode root =
           mapper
               .reader()
-              .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+              .with(
+                  DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                  DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
               .readTree(response.body());
       if (root == null || !root.path("choices").isArray() || root.path("choices").size() != 1)
         throw failure("INVALID_LLM_RESPONSE");
@@ -124,7 +133,27 @@ public class ChatClient {
   private Usage parseUsage(JsonNode usage) {
     if (usage == null || usage.isNull()) return null;
     if (!usage.isObject()) throw failure("INVALID_LLM_RESPONSE");
-    return new Usage(token(usage.get("prompt_tokens")), token(usage.get("completion_tokens")));
+    return new Usage(
+        token(usage.get("prompt_tokens")), token(usage.get("completion_tokens")), receipt(usage));
+  }
+
+  private CostReceipt receipt(JsonNode usage) {
+    JsonNode cost = usage.get("cost");
+    JsonNode currency = usage.get("currency");
+    if (cost == null
+        || !cost.isNumber()
+        || currency == null
+        || !currency.isTextual()
+        || !currency.textValue().matches("[A-Z]{3}")) return null;
+    BigDecimal amount = cost.decimalValue().stripTrailingZeros();
+    if (amount.signum() < 0
+        || amount.scale() > 12
+        || (long) amount.precision() - amount.scale() > 26) return null;
+    try {
+      return new CostReceipt(amount, Currency.getInstance(currency.textValue()).getCurrencyCode());
+    } catch (IllegalArgumentException unknownCurrency) {
+      return null;
+    }
   }
 
   private Long token(JsonNode value) {

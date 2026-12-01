@@ -8,10 +8,17 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import io.oncall.alert.AlertIngestion;
 import io.oncall.alert.GenericAlert;
 import io.oncall.alert.IncidentAggregator;
 import io.oncall.alert.OutboxDispatcher;
+import io.oncall.alert.TraceContext;
+import io.oncall.alert.notification.NotificationPolicy;
+import io.oncall.alert.notification.NotificationProperties;
+import io.oncall.alert.notification.NotificationSender;
+import io.oncall.alert.notification.NotificationWorker;
+import io.oncall.alert.notification.internal.NoticeDeliveryRepository;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -27,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 
 @SpringBootTest(
     properties = {
@@ -43,9 +51,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
     })
 class MessagingFlowTest {
   @Autowired JdbcTemplate jdbc;
+  @Autowired AlertOutbox alertOutbox;
+  @Autowired PlatformTransactionManager transactions;
+  @Autowired NotificationPolicy notificationPolicy;
   @Autowired AlertIngestion ingestion;
   @Autowired MessageConsumer consumer;
   @Autowired OutboxDispatcher dispatcher;
+  @Autowired MeterRegistry meters;
   @SpyBean MessageTransport transport;
   @SpyBean IncidentAggregator aggregator;
 
@@ -68,6 +80,83 @@ class MessagingFlowTest {
             "incident")) {
       jdbc.update("DELETE FROM " + table);
     }
+  }
+
+  @Test
+  void durableTraceSurvivesTransportAndNotificationWithoutLeakingToCaller() throws Exception {
+    var original = event();
+    String traceId =
+        jdbc.queryForObject(
+            "SELECT trace_id FROM outbox_event WHERE event_id=?", String.class, original.eventId());
+    assertThat(traceId).matches("[a-f0-9-]{36}");
+    assertThat(
+            mapper.readValue(mapper.writeValueAsBytes(original), MessageEnvelope.class).traceId())
+        .isNull();
+    var outgoing = new AtomicReference<MessageEnvelope>();
+    doAnswer(
+            call -> {
+              outgoing.set(call.getArgument(0));
+              return call.callRealMethod();
+            })
+        .when(transport)
+        .publish(any(MessageEnvelope.class));
+    try (var outer = TraceContext.open("worker-previous")) {
+      dispatcher.dispatch();
+      assertThat(outgoing.get().traceId()).isEqualTo(traceId);
+      assertThat(
+              mapper
+                  .readValue(mapper.writeValueAsBytes(outgoing.get()), MessageEnvelope.class)
+                  .traceId())
+          .isEqualTo(traceId);
+      assertThat(jdbc.queryForObject("SELECT trace_id FROM notification_task", String.class))
+          .isEqualTo(traceId);
+      assertThat(TraceContext.currentId()).isEqualTo("worker-previous");
+
+      jdbc.update(
+          "INSERT INTO notification_channel_gate(channel,next_allowed_at) VALUES('WECOM',?)",
+          Timestamp.from(Instant.EPOCH.plusSeconds(1)));
+      var sentTrace = new AtomicReference<String>();
+      new NotificationWorker(
+              new NoticeDeliveryRepository(jdbc),
+              message -> {
+                sentTrace.set(TraceContext.currentId());
+                assertThat(message).doesNotContain(traceId);
+                return new NotificationSender.Result(NotificationSender.Outcome.SENT, "OK");
+              },
+              new NotificationProperties(
+                  true,
+                  "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=test-key-0123456789abcdef",
+                  2,
+                  30,
+                  5,
+                  3),
+              transactions,
+              notificationPolicy)
+          .dispatch();
+      assertThat(sentTrace).hasValue(traceId);
+      assertThat(TraceContext.currentId()).isEqualTo("worker-previous");
+    }
+    assertThat(TraceContext.currentId()).isNull();
+  }
+
+  @Test
+  void registeredOutboxTraceTakesPrecedenceOverEnvelopeTrace() {
+    var legacy = event();
+    var changed =
+        new MessageEnvelope(
+            legacy.eventId(),
+            legacy.eventType(),
+            legacy.schemaVersion(),
+            legacy.aggregateType(),
+            legacy.aggregateId(),
+            legacy.aggregateVersion(),
+            legacy.occurredAt(),
+            legacy.producer(),
+            "unrelated-event");
+    assertThat(consumer.consume(changed)).isEqualTo(MessageConsumer.Result.PROCESSED);
+    assertThat(jdbc.queryForObject("SELECT trace_id FROM notification_task", String.class))
+        .isEqualTo(jdbc.queryForObject("SELECT trace_id FROM outbox_event", String.class))
+        .isNotEqualTo("unrelated-event");
   }
 
   @Test
@@ -193,6 +282,18 @@ class MessagingFlowTest {
   @Test
   void lostPublishAcknowledgementCanReplaySameEventWithoutDuplicatingEffects() throws Exception {
     MessageEnvelope original = event();
+    var failures =
+        meters
+            .get("oncall.outbox.publish.attempts")
+            .tags("outbox", "alert", "outcome", "failure")
+            .counter();
+    var successes =
+        meters
+            .get("oncall.outbox.publish.attempts")
+            .tags("outbox", "alert", "outcome", "success")
+            .counter();
+    var initialFailures = failures.count();
+    var initialSuccesses = successes.count();
     var sentId = new AtomicReference<String>();
     doAnswer(
             call -> {
@@ -205,6 +306,8 @@ class MessagingFlowTest {
         .publish(any(MessageEnvelope.class));
     dispatcher.dispatch();
     assertThat(sentId.get()).isEqualTo(original.eventId());
+    assertThat(failures.count() - initialFailures).isEqualTo(1);
+    assertThat(successes.count()).isEqualTo(initialSuccesses);
     assertThat(status()).isEqualTo("PENDING");
     assertThat(count("processed_event")).isEqualTo(1);
     assertThat(count("incident")).isEqualTo(1);
@@ -216,6 +319,8 @@ class MessagingFlowTest {
     assertThat(count("processed_event")).isEqualTo(1);
     assertThat(count("incident")).isEqualTo(1);
     assertThat(count("incident_timeline")).isEqualTo(timeline);
+    assertThat(failures.count() - initialFailures).isEqualTo(1);
+    assertThat(successes.count() - initialSuccesses).isEqualTo(1);
   }
 
   @Test
@@ -354,7 +459,9 @@ class MessagingFlowTest {
             p.leaseSeconds(),
             p.maxAttempts(),
             p.consumeTimeoutSeconds());
-    var next = new MessageConsumer(jdbc, aggregator, mapper, nextProperties, transactionManager);
+    var next =
+        new MessageConsumer(
+            jdbc, alertOutbox, aggregator, mapper, nextProperties, transactionManager, meters);
     assertThat(next.consume(envelope)).isEqualTo(MessageConsumer.Result.PROCESSED);
     assertThat(count("processed_event")).isEqualTo(2);
     assertThat(count("incident_alert_rel")).isEqualTo(1);
@@ -379,7 +486,8 @@ class MessagingFlowTest {
             p.maxAttempts(),
             1);
     var timed =
-        new MessageConsumer(jdbc, aggregator, mapper, timeoutProperties, transactionManager);
+        new MessageConsumer(
+            jdbc, alertOutbox, aggregator, mapper, timeoutProperties, transactionManager, meters);
     doAnswer(
             call -> {
               call.callRealMethod();

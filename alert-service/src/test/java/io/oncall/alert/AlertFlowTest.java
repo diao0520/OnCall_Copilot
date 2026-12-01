@@ -57,6 +57,7 @@ class AlertFlowTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired ObjectMapper mapper;
   @Autowired OutboxDispatcher dispatcher;
+  @Autowired io.micrometer.core.instrument.MeterRegistry meters;
   @SpyBean IncidentAggregator aggregator;
 
   @BeforeEach
@@ -83,6 +84,9 @@ class AlertFlowTest {
 
   @Test
   void validWebhookCommitsDeliveryEventAndOutboxBeforeReturningAccepted() throws Exception {
+    long initialIngest = meters.timer("oncall.ingest.latency").count();
+    long initialConsume = meters.timer("oncall.mq.consume.latency").count();
+    long initialAggregation = meters.timer("oncall.incident.aggregation.latency").count();
     MvcResult result = deliver(payload("event-1", "FIRING", "order-service", "dev", "pod-1"));
     assertThat(result.getResponse().getStatus()).isEqualTo(202);
     JsonNode data = mapper.readTree(result.getResponse().getContentAsString()).path("data");
@@ -95,6 +99,10 @@ class AlertFlowTest {
     dispatcher.dispatch();
     assertThat(count("incident")).isEqualTo(1);
     assertThat(count("incident_alert_rel")).isEqualTo(1);
+    assertThat(meters.timer("oncall.ingest.latency").count()).isEqualTo(initialIngest + 1);
+    assertThat(meters.timer("oncall.mq.consume.latency").count()).isEqualTo(initialConsume + 1);
+    assertThat(meters.timer("oncall.incident.aggregation.latency").count())
+        .isEqualTo(initialAggregation + 1);
     assertThat(jdbc.queryForObject("SELECT status FROM outbox_event", String.class))
         .isEqualTo("PUBLISHED");
   }
@@ -221,8 +229,16 @@ class AlertFlowTest {
     String id = createIncident("transition", "order-service", "dev");
     int before = count("incident_timeline");
     assertThat(transition(id, "ACKNOWLEDGE", 0).getResponse().getStatus()).isEqualTo(200);
-    assertThat(transition(id, "ACKNOWLEDGE", 0).getResponse().getStatus()).isEqualTo(409);
-    assertThat(transition(id, "CLOSE", 1).getResponse().getStatus()).isEqualTo(409);
+    var stale = transition(id, "ACKNOWLEDGE", 0).getResponse();
+    assertThat(stale.getStatus()).isEqualTo(409);
+    var rejected = transition(id, "CLOSE", 1).getResponse();
+    assertThat(rejected.getStatus()).isEqualTo(409);
+    for (var response : List.of(stale, rejected)) {
+      var details = mapper.readTree(response.getContentAsString()).path("data");
+      assertThat(details.path("currentStatus").asText()).isEqualTo("ACKNOWLEDGED");
+      assertThat(details.path("currentVersion").asInt()).isEqualTo(1);
+      assertThat(details.path("allowedActions").get(0).asText()).isEqualTo("START_INVESTIGATION");
+    }
     assertThat(jdbc.queryForObject("SELECT status FROM incident WHERE id=?", String.class, id))
         .isEqualTo("ACKNOWLEDGED");
     assertThat(jdbc.queryForObject("SELECT version FROM incident WHERE id=?", Integer.class, id))

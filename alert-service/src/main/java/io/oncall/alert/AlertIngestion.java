@@ -2,22 +2,45 @@ package io.oncall.alert;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.oncall.alert.ingest.AlertSourceWrites;
+import io.oncall.alert.messaging.AlertOutbox;
+import io.oncall.alert.platform.WebhookCapacityProbe;
 import io.oncall.common.BusinessException;
-import java.sql.Timestamp;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AlertIngestion {
-  private final JdbcTemplate jdbc;
+  private final AlertSourceWrites records;
   private final ObjectMapper mapper;
+  private final AlertOutbox outbox;
+  private final io.oncall.alert.management.AlertRules rules;
 
-  public AlertIngestion(JdbcTemplate jdbc, ObjectMapper mapper) {
-    this.jdbc = jdbc;
+  public AlertIngestion(
+      AlertSourceWrites records,
+      ObjectMapper mapper,
+      io.oncall.alert.management.AlertRules rules,
+      AlertOutbox outbox) {
+    this.records = records;
     this.mapper = mapper;
+    this.outbox = outbox;
+    this.rules = rules;
+  }
+
+  record WebhookSource(String type, String environment, String cluster, String namespace) {}
+
+  WebhookCapacityProbe observeWebhookTransaction(HttpServletRequest request) {
+    return WebhookCapacityProbe.enterTransaction(request, records::mysqlConnectionId);
+  }
+
+  WebhookSource lockWebhookSource(String sourceCode) {
+    var source = records.lockSource(sourceCode);
+    if (source == null || !source.enabled()) return null;
+    return new WebhookSource(
+        source.sourceType(), source.environment(), source.cluster(), source.namespace());
   }
 
   public record Accepted(String ingestId, int acceptedCount, boolean duplicateDelivery) {}
@@ -32,27 +55,13 @@ public class AlertIngestion {
       String source, String nonce, List<GenericAlert> alerts, String requestId) {
     if (alerts == null || alerts.isEmpty() || alerts.size() > 100)
       throw new BusinessException(400, "INVALID_BATCH", "告警批次须为1到100条");
-    var sources =
-        jdbc.queryForList(
-            "SELECT enabled FROM alert_source WHERE code=? FOR UPDATE", Boolean.class, source);
-    if (sources.isEmpty() || !sources.getFirst())
+    if (!records.lockEnabled(source))
       throw new BusinessException(403, "SOURCE_DISABLED", "来源不存在或未启用");
     Instant now = Instant.now();
-    jdbc.update(
-        "DELETE FROM webhook_nonce WHERE source_code=? AND expires_at<?",
-        source,
-        Timestamp.from(now));
-    if (!jdbc.queryForList(
-            "SELECT nonce FROM webhook_nonce WHERE source_code=? AND nonce=?",
-            String.class,
-            source,
-            nonce)
-        .isEmpty()) throw new BusinessException(409, "NONCE_REPLAY", "该投递已使用相同nonce");
-    jdbc.update(
-        "INSERT INTO webhook_nonce(source_code,nonce,expires_at) VALUES(?,?,?)",
-        source,
-        nonce,
-        Timestamp.from(now.plusSeconds(600)));
+    records.deleteExpiredNonces(source, now);
+    if (records.nonceExists(source, nonce))
+      throw new BusinessException(409, "NONCE_REPLAY", "该投递已使用相同nonce");
+    records.insertNonce(source, nonce, now.plusSeconds(600));
     String ingestId = UUID.randomUUID().toString();
     boolean allDuplicate = true;
     for (int index = 0; index < alerts.size(); index++)
@@ -69,33 +78,17 @@ public class AlertIngestion {
 
   private boolean persist(
       String source, GenericAlert alert, String requestId, String ingestId, Instant now) {
-    var priorGroups =
-        jdbc.queryForList(
-            "SELECT group_key FROM alert_event WHERE signal_key=?",
-            String.class,
-            alert.signalKey(source));
+    var priorGroups = records.priorGroups(alert.signalKey(source));
     if (priorGroups.stream().anyMatch(group -> !group.equals(alert.groupKey())))
       throw new BusinessException(409, "EVENT_SCOPE_CONFLICT", "同一告警周期不允许跨服务、环境或集群更新");
     String hash = payloadHash(alert);
-    var existing =
-        jdbc.queryForList(
-            "SELECT id,payload_hash FROM alert_event WHERE source_code=? AND dedupe_key=?",
-            source,
-            alert.dedupeKey(source));
-    boolean duplicate = !existing.isEmpty();
-    if (duplicate && !hash.equals(existing.getFirst().get("payload_hash")))
+    var existing = records.existingEvent(source, alert.dedupeKey(source));
+    boolean duplicate = existing != null;
+    if (duplicate && !hash.equals(existing.payloadHash()))
       throw new BusinessException(409, "EVENT_PAYLOAD_CONFLICT", "同一业务事件内容发生变化，请提供新的事件标识或周期");
-    String eventId =
-        duplicate ? (String) existing.getFirst().get("id") : UUID.randomUUID().toString();
-    if (!duplicate) insertEvent(eventId, source, alert, hash, now);
-    jdbc.update(
-        "INSERT INTO alert_delivery(id,source_code,event_id,request_id,duplicate_delivery,received_at) VALUES(?,?,?,?,?,?)",
-        ingestId,
-        source,
-        eventId,
-        requestId,
-        duplicate,
-        Timestamp.from(now));
+    String eventId = duplicate ? existing.id() : UUID.randomUUID().toString();
+    if (!duplicate) insertEvent(eventId, source, alert, hash, now, requestId);
+    records.insertDelivery(ingestId, source, eventId, requestId, duplicate, now);
     return duplicate;
   }
 
@@ -107,33 +100,29 @@ public class AlertIngestion {
     }
   }
 
-  private void insertEvent(String id, String source, GenericAlert a, String hash, Instant now) {
-    jdbc.update(
-        "INSERT INTO alert_event(id,source_code,dedupe_key,signal_key,group_key,payload_hash,source_event_id,status,severity,title,alert_name,service,environment,cluster_name,namespace_name,instance,occurred_at,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        id,
-        source,
-        a.dedupeKey(source),
-        a.signalKey(source),
-        a.groupKey(),
-        hash,
-        a.sourceEventId(),
-        a.status(),
-        a.mappedSeverity(),
-        a.title().trim(),
-        a.alertName(),
-        a.service().toLowerCase(Locale.ROOT),
-        a.environment(),
-        a.cluster(),
-        a.namespace() == null ? "" : a.namespace(),
-        a.instance(),
-        Timestamp.from(a.occurredAt()),
-        Timestamp.from(now));
-    jdbc.update(
-        "INSERT INTO outbox_event(id,event_id,alert_event_id,status,next_attempt_at,created_at) VALUES(?,?,?,'PENDING',?,?)",
-        UUID.randomUUID().toString(),
-        UUID.randomUUID().toString(),
-        id,
-        Timestamp.from(now),
-        Timestamp.from(now));
+  public io.oncall.alert.management.AlertRules.Result evaluateRules(
+      String source, GenericAlert alert) {
+    Map<String, String> fields = new HashMap<>();
+    fields.put("source", source);
+    fields.put("service", alert.service().toLowerCase(Locale.ROOT));
+    fields.put("environment", alert.environment());
+    fields.put("cluster", alert.cluster());
+    fields.put("namespace", alert.namespace());
+    fields.put("instance", alert.instance());
+    fields.put("status", alert.status());
+    fields.put("severity", alert.mappedSeverity());
+    fields.put("alertName", alert.alertName());
+    if (alert.value() != null && Double.isFinite(alert.value()))
+      fields.put("value", alert.value().toString());
+    if (alert.labels() != null)
+      alert.labels().forEach((key, value) -> fields.put("labels." + key, value));
+    return rules.apply(fields, alert.mappedSeverity());
+  }
+
+  private void insertEvent(
+      String id, String source, GenericAlert a, String hash, Instant now, String requestId) {
+    var result = evaluateRules(source, a);
+    records.insertEvent(id, source, a, hash, now, result.severity(), result.snapshotJson());
+    outbox.enqueue(id, now, requestId);
   }
 }

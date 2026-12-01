@@ -1,0 +1,124 @@
+{
+  "questions": [
+    {
+      "id": "holdout-001",
+      "question": "订单接口高峰时大量请求在取数据库连接这一步排队，现有连接几乎都在用。值班同事提议把连接配额翻倍。做决定前应该看哪三组连接数据和哪两类数据库问题？",
+      "relevantDocIds": ["mysql-pool"],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-002",
+      "question": "容器运行时突然结束进程，平台记录退出码 137。若准备调整工作负载的内存上限，先从哪里确认结束原因以及触发时的用量和限制？",
+      "relevantDocIds": ["k8s-oom"],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-003",
+      "question": "接入域名刚完成证书续期，值班人员手里只有新证书文件。浏览器仍然把连接标成过期，怎样在用户实际访问的入口核实到期时间、域名和证书链？",
+      "relevantDocIds": ["tls-expired"],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-004",
+      "question": "一个接口耗时每隔一会儿就跳升，几百毫秒后自行恢复。准备改 Java 堆配置前，哪些垃圾回收记录与堆区数据能核对这些尖峰？",
+      "relevantDocIds": ["jvm-gc"],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-005",
+      "question": "两个批处理按相反顺序更新同一对记录。其中一批收到 MySQL 1213，已经写入的前半段也在该事务内。重试的边界和以后两批取锁的顺序应怎么定？",
+      "relevantDocIds": ["mysql-deadlock"],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-006",
+      "question": "两个租户的任务刚收到带等待提示的 429。现有客户端给所有任务设同一个重试时刻，到点并发重发。怎样安排等待和并发，避免第二轮流量尖峰？",
+      "relevantDocIds": ["rate-limit"],
+      "stratum": "paraphrase"
+    },
+    {
+      "id": "holdout-007",
+      "question": "Nginx 在固定时间返回 504，同时应用里等待借用数据库连接的请求增加。要区分代理超时和应用内部等连接消耗了多少时间，分别该拿哪些证据？",
+      "relevantDocIds": ["http-504", "mysql-pool"],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-008",
+      "question": "RocketMQ 消费进度和生产进度越拉越远，日志里又出现同一 eventId 被再次投递。请列出评估能否提高并发及防止重复落业务账的两套检查。",
+      "relevantDocIds": ["mq-backlog", "mq-duplicate"],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-009",
+      "question": "灰度版本占一成流量，发布后它的请求耗时上升。Prometheus 按实例抓取经典耗时直方图。值班人员要按版本比较 P99，再决定是否暂停发布并申请回退，怎么构造指标和验证发布关联？",
+      "relevantDocIds": ["prom-p99", "deploy-rollback"],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-010",
+      "question": "换了向量模型后 Milvus 报维度对不上，恰好同一批知识中有旧版已撤回、部分仅生产环境可见的文档。恢复检索时怎样准备新索引，并让旧缓存与候选清单继续遵守发布和环境范围？",
+      "relevantDocIds": ["vector-dimension", "rag-permissions"],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-011",
+      "question": "同一批 Kubernetes 发布里，A Pod 从未被分配节点并显示 Pending，B Pod 已有容器日志且反复重启、间隔越来越长。这两台分别去哪里收集第一批证据？",
+      "relevantDocIds": ["k8s-pending", "k8s-crash"],
+      "stratum": "composition"
+    },
+    {
+      "id": "holdout-012",
+      "question": "历史工单标题写的是 Redis OOM，当前内存水位平稳、写入成功，但某个商品键占了大部分查询，单核 CPU 已满。此轮先看哪些统计，怎样缓解该键上的请求集中？",
+      "relevantDocIds": ["redis-hotkey"],
+      "stratum": "hard_negative"
+    },
+    {
+      "id": "holdout-013",
+      "question": "昨天的告警是 Nginx 504，今天请求发出后很快收到 502，网关记录 upstream connection reset。针对今天这一条，先查哪些上游状态和端口证据？",
+      "relevantDocIds": ["http-502"],
+      "stratum": "hard_negative"
+    },
+    {
+      "id": "holdout-014",
+      "question": "RocketMQ 监控把本轮归在消费者积压页面，但两端进度一致。同一个 eventId 因确认丢失被再次送达，如何在业务写入层验证不会记两笔账？",
+      "relevantDocIds": ["mq-duplicate"],
+      "stratum": "hard_negative"
+    },
+    {
+      "id": "holdout-015",
+      "question": "工单里有人把等待队列变长写成 GC，现场暂停时长很短，真正异常是 Java executor 的拒绝任务数和队列一起增加。怎样用线程现场定位是哪些调用拖住了线程？",
+      "relevantDocIds": ["jvm-thread"],
+      "stratum": "hard_negative"
+    },
+    {
+      "id": "holdout-016",
+      "question": "发布看板的标题有 P99，但待修的是请求次数每秒这张子图。一个副本滚动重启后累计请求数归零，怎样计算跨副本吞吐曲线，避免把归零当成负流量？",
+      "relevantDocIds": ["prom-rate"],
+      "stratum": "hard_negative"
+    },
+    {
+      "id": "holdout-017",
+      "question": "预发机器上的 HikariPool 报获取连接超时。请从知识库给出这台机器今天凌晨 02:13 的 MySQL 连接上限，以及那一刻持有连接最久的会话 ID。",
+      "relevantDocIds": [],
+      "stratum": "no_evidence"
+    },
+    {
+      "id": "holdout-018",
+      "question": "公司域名出现 TLS 证书过期告警。请给出该环境新证书在企业配置中心的实际记录编号，以及审批负责人账号。",
+      "relevantDocIds": [],
+      "stratum": "no_evidence"
+    },
+    {
+      "id": "holdout-019",
+      "question": "请根据 RocketMQ 记录给出 payments-refund 生产消费者今天重试最多的那条消息的 eventId 和精确重试次数。",
+      "relevantDocIds": [],
+      "stratum": "no_evidence"
+    },
+    {
+      "id": "holdout-020",
+      "question": "内部批处理系统 ForgeQueue 报 FQ-7319。它在当前安装版本里的官方含义和配置字段名是什么？",
+      "relevantDocIds": [],
+      "stratum": "no_evidence"
+    }
+  ]
+}

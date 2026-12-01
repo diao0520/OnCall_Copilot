@@ -1,54 +1,51 @@
 package io.oncall.alert.notification;
 
+import io.oncall.alert.TraceContext;
+import io.oncall.alert.notification.internal.NoticeDeliveryRepository;
+import io.oncall.alert.policy.NotificationStatus;
 import io.oncall.common.BusinessException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class NotificationTasks {
-  private final JdbcTemplate jdbc;
+public class NotificationTasks implements NotificationPolicyTasks {
+  private final NoticeDeliveryRepository notices;
 
-  public NotificationTasks(JdbcTemplate jdbc) {
-    this.jdbc = jdbc;
+  public NotificationTasks(NoticeDeliveryRepository notices) {
+    this.notices = notices;
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
   public void enqueue(String incidentId) {
-    if (!jdbc.queryForList(
-            "SELECT id FROM notification_task WHERE incident_id=? AND kind='INCIDENT_CREATED'",
-            String.class,
-            incidentId)
-        .isEmpty()) return;
-    var incident =
-        jdbc.queryForMap(
-            "SELECT id,title,severity,service,environment FROM incident WHERE id=?", incidentId);
+    if (notices.hasCreationNotice(incidentId)) return;
+    var incident = notices.incidentMessage(incidentId);
     String message =
         "[OnCall "
-            + incident.get("severity")
+            + incident.severity()
             + "] "
-            + incident.get("title")
+            + incident.title()
             + "\n服务："
-            + incident.get("service")
+            + incident.service()
             + "；环境："
-            + incident.get("environment")
+            + incident.environment()
             + "\n事件："
             + incidentId
             + "\n请前往事件工作台确认和排查。";
+    if (incident.ownerId() != null)
+      message += "\nOwner: " + incident.ownerTeam() + " / " + incident.ownerId();
     message = boundedMessage(message);
     try {
-      jdbc.update(
-          "INSERT INTO notification_task(id,incident_id,kind,status,message_text,next_attempt_at,created_at) VALUES(?,?,'INCIDENT_CREATED','PENDING',?,?,?)",
+      notices.insertCreation(
           UUID.randomUUID().toString(),
           incidentId,
           message,
-          Timestamp.from(Instant.now()),
-          Timestamp.from(Instant.now()));
+          Instant.now(),
+          Instant.now(),
+          TraceContext.currentId());
     } catch (DuplicateKeyException e) {
       /* The unique business key resolves concurrent duplicate enqueue. */
     }
@@ -67,6 +64,20 @@ public class NotificationTasks {
     return result.toString();
   }
 
+  @org.springframework.transaction.annotation.Transactional(
+      propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  public void enqueueEscalation(String incidentId, long version, String message) {
+    notices.insertEscalation(
+        UUID.randomUUID().toString(), incidentId, "ESCALATED_" + version, message, Instant.now());
+  }
+
+  @Override
+  public boolean transition(
+      String id, NotificationStatus expected, NotificationStatus next, String failureReason) {
+    if (!expected.permitsPolicyTransition(next)) return false;
+    return notices.transition(id, expected, next, failureReason);
+  }
+
   public record Task(
       String id,
       String incidentId,
@@ -78,34 +89,15 @@ public class NotificationTasks {
       String lastError) {}
 
   public List<Task> queryTasks() {
-    return List.copyOf(
-        jdbc.query(
-            "SELECT * FROM notification_task ORDER BY created_at DESC,id LIMIT 100",
-            (r, n) ->
-                new Task(
-                    r.getString("id"),
-                    r.getString("incident_id"),
-                    r.getString("kind"),
-                    r.getString("status"),
-                    r.getInt("attempts"),
-                    r.getTimestamp("next_attempt_at").toInstant(),
-                    r.getTimestamp("sent_at") == null
-                        ? null
-                        : r.getTimestamp("sent_at").toInstant(),
-                    r.getString("last_error"))));
+    return notices.recent();
   }
 
   @Transactional
   public void retry(String id) {
-    var rows =
-        jdbc.queryForList(
-            "SELECT status FROM notification_task WHERE id=? FOR UPDATE", String.class, id);
-    if (rows.isEmpty()) throw new BusinessException(404, "NOTIFICATION_NOT_FOUND", "通知任务不存在");
-    if (!rows.getFirst().equals("DLQ"))
+    String status = notices.lockedStatus(id);
+    if (status == null) throw new BusinessException(404, "NOTIFICATION_NOT_FOUND", "通知任务不存在");
+    if (!NotificationStatus.DLQ.matches(status))
       throw new BusinessException(409, "NOTIFICATION_RETRY_REJECTED", "仅明确失败的死信可重试；送达不确定任务需人工核对");
-    jdbc.update(
-        "UPDATE notification_task SET status='PENDING',attempts=0,last_error=NULL,next_attempt_at=? WHERE id=?",
-        Timestamp.from(Instant.now()),
-        id);
+    notices.retry(id, Instant.now());
   }
 }

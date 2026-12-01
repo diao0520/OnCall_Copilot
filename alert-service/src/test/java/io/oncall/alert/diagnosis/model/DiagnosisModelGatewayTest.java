@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.*;
+import io.oncall.alert.analytics.api.CostLedger;
 import io.oncall.alert.knowledge.KnowledgeSearch;
 import io.oncall.alert.llm.*;
 import io.oncall.common.BusinessException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -42,28 +44,63 @@ class DiagnosisModelGatewayTest {
 
   @Test
   void validReportRecordsHealthAndVersion() {
-    when(parser.schema(anyList()))
-        .thenAnswer(call -> new DiagnosisReportParser(mapper).schema(call.getArgument(0)));
+    when(parser.incidentSchema(anyList(), anyList()))
+        .thenAnswer(
+            call ->
+                new DiagnosisReportParser(mapper)
+                    .incidentSchema(call.getArgument(0), call.getArgument(1)));
     when(client.completeStructured(anyList(), any()))
         .thenReturn(new ChatClient.Completion("{}", "fixture-model", "LOCAL", null));
-    when(parser.parse("{}", List.of(hit)))
+    when(parser.parseIncident("{}", List.of(hit), List.of()))
         .thenReturn(mapper.createObjectNode().put("summary", "待验证"));
     assertThat(gateway.generate(mapper.createObjectNode(), List.of(hit)).path("summary").asText())
         .isEqualTo("待验证");
     assertThat(gateway.health().availability()).isEqualTo("AVAILABLE");
     assertThat(gateway.health().lastLatencyMs()).isGreaterThanOrEqualTo(0);
-    assertThat(gateway.promptVersion()).isEqualTo("incident-readonly-v2");
+    assertThat(gateway.promptVersion()).isEqualTo("incident-readonly-v3");
     assertThat(gateway.model()).isEqualTo("fixture-model");
     assertThat(gateway.provider()).isEqualTo("LOCAL");
   }
 
   @Test
+  void tracksSessionUsageEvenWhenTheStructuredReportIsRejected() {
+    var ledger = mock(CostLedger.class);
+    var measured = new DiagnosisModelGateway(client, properties, parser, mapper, ledger);
+    var receipt = new ChatClient.CostReceipt(new BigDecimal("0.125"), "USD");
+    when(client.completeStructured(anyList(), any()))
+        .thenReturn(
+            new ChatClient.Completion(
+                "{}", "fixture-model", "LOCAL", new ChatClient.Usage(12L, 5L, receipt)));
+    when(parser.parseIncident(anyString(), anyList(), anyList()))
+        .thenThrow(new BusinessException(503, "INVALID_DIAGNOSIS_REPORT", "safe"));
+    assertThatThrownBy(
+            () ->
+                ModelUsageSession.run(
+                    "session-fixture",
+                    () -> measured.generate(mapper.createObjectNode(), List.of(hit))))
+        .isInstanceOf(BusinessException.class);
+    verify(ledger)
+        .record(
+            "session-fixture",
+            "fixture-model",
+            "LOCAL",
+            12L,
+            5L,
+            receipt.amount(),
+            receipt.currency());
+    assertThat(ModelUsageSession.current()).isNull();
+  }
+
+  @Test
   void malformedModelReportIsFailureWithSafeCode() {
-    when(parser.schema(anyList()))
-        .thenAnswer(call -> new DiagnosisReportParser(mapper).schema(call.getArgument(0)));
+    when(parser.incidentSchema(anyList(), anyList()))
+        .thenAnswer(
+            call ->
+                new DiagnosisReportParser(mapper)
+                    .incidentSchema(call.getArgument(0), call.getArgument(1)));
     when(client.completeStructured(anyList(), any()))
         .thenReturn(new ChatClient.Completion("{}", "fixture-model", "LOCAL", null));
-    when(parser.parse(anyString(), anyList()))
+    when(parser.parseIncident(anyString(), anyList(), anyList()))
         .thenThrow(new BusinessException(503, "INVALID_DIAGNOSIS_REPORT", "safe"));
     assertThatThrownBy(() -> gateway.generate(mapper.createObjectNode(), List.of(hit)))
         .isInstanceOf(BusinessException.class);
@@ -88,9 +125,13 @@ class DiagnosisModelGatewayTest {
   void concurrentHealthProbeCannotStartAnotherModelRequest() throws Exception {
     var entered = new java.util.concurrent.CountDownLatch(1);
     var release = new java.util.concurrent.CountDownLatch(1);
-    when(parser.schema(anyList()))
-        .thenAnswer(call -> new DiagnosisReportParser(mapper).schema(call.getArgument(0)));
-    when(parser.parse(anyString(), anyList())).thenReturn(mapper.createObjectNode());
+    when(parser.incidentSchema(anyList(), anyList()))
+        .thenAnswer(
+            call ->
+                new DiagnosisReportParser(mapper)
+                    .incidentSchema(call.getArgument(0), call.getArgument(1)));
+    when(parser.parseIncident(anyString(), anyList(), anyList()))
+        .thenReturn(mapper.createObjectNode());
     when(client.completeStructured(anyList(), any()))
         .thenAnswer(
             call -> {
@@ -116,8 +157,11 @@ class DiagnosisModelGatewayTest {
 
   @Test
   void largePromptInputIsBoundedAndInstructionsSeparateFromEvidence() {
-    when(parser.schema(anyList()))
-        .thenAnswer(call -> new DiagnosisReportParser(mapper).schema(call.getArgument(0)));
+    when(parser.incidentSchema(anyList(), anyList()))
+        .thenAnswer(
+            call ->
+                new DiagnosisReportParser(mapper)
+                    .incidentSchema(call.getArgument(0), call.getArgument(1)));
     when(client.completeStructured(anyList(), any()))
         .thenAnswer(
             invocation -> {
@@ -126,14 +170,18 @@ class DiagnosisModelGatewayTest {
               assertThat(messages.get(1).content().length()).isLessThan(10000);
               return new ChatClient.Completion("{}", "fixture-model", "LOCAL", null);
             });
-    when(parser.parse(anyString(), anyList())).thenReturn(mapper.createObjectNode());
+    when(parser.parseIncident(anyString(), anyList(), anyList()))
+        .thenReturn(mapper.createObjectNode());
     gateway.generate(mapper.createObjectNode().put("untrusted", "x".repeat(30000)), List.of(hit));
   }
 
   @Test
   void generationUsesBoundedRealReferenceSchemaAndExplicitStepTemplate() {
-    when(parser.schema(anyList()))
-        .thenAnswer(call -> new DiagnosisReportParser(mapper).schema(call.getArgument(0)));
+    when(parser.incidentSchema(anyList(), anyList()))
+        .thenAnswer(
+            call ->
+                new DiagnosisReportParser(mapper)
+                    .incidentSchema(call.getArgument(0), call.getArgument(1)));
     when(client.completeStructured(anyList(), any()))
         .thenAnswer(
             call -> {
@@ -141,39 +189,34 @@ class DiagnosisModelGatewayTest {
               JsonNode schema = call.getArgument(1);
               assertThat(schema.at("/properties/possibleCauses/maxItems").asInt()).isEqualTo(1);
               assertThat(schema.at("/properties/troubleshootingSteps/minItems").asInt())
-                  .isEqualTo(2);
+                  .isEqualTo(1);
               assertThat(schema.at("/properties/troubleshootingSteps/maxItems").asInt())
                   .isEqualTo(2);
-              assertThat(
-                      schema
-                          .at("/properties/troubleshootingSteps/items/properties/order/maximum")
-                          .asInt())
-                  .isEqualTo(2);
-              assertThat(
-                      schema
-                          .at("/properties/possibleCauses/items/properties/evidenceIds/maxItems")
-                          .asInt())
-                  .isEqualTo(1);
+              assertThat(schema.at("/properties/metricClaims/maxItems").asInt()).isZero();
               assertThat(
                       schema.at(
                           "/properties/possibleCauses/items/properties/evidenceIds/items/enum"))
                   .containsExactly(mapper.getNodeFactory().textNode("chunk"));
               assertThat(messages.get(0).content())
-                  .contains("order", "1", "2", "confidence", "LOW", "MEDIUM");
+                  .contains("metricClaims", "knowledgeCitations", "queryStartAt", "queryEndAt");
               return new ChatClient.Completion("{}", "fixture-model", "LOCAL", null);
             });
-    when(parser.parse(anyString(), anyList())).thenReturn(mapper.createObjectNode());
+    when(parser.parseIncident(anyString(), anyList(), anyList()))
+        .thenReturn(mapper.createObjectNode());
     gateway.generate(mapper.createObjectNode(), List.of(hit));
     verify(client, times(1)).completeStructured(anyList(), any());
   }
 
   @Test
   void invalidReportDoesNotTriggerHiddenModelRetry() {
-    when(parser.schema(anyList()))
-        .thenAnswer(call -> new DiagnosisReportParser(mapper).schema(call.getArgument(0)));
+    when(parser.incidentSchema(anyList(), anyList()))
+        .thenAnswer(
+            call ->
+                new DiagnosisReportParser(mapper)
+                    .incidentSchema(call.getArgument(0), call.getArgument(1)));
     when(client.completeStructured(anyList(), any()))
         .thenReturn(new ChatClient.Completion("{}", "fixture-model", "LOCAL", null));
-    when(parser.parse(anyString(), anyList()))
+    when(parser.parseIncident(anyString(), anyList(), anyList()))
         .thenThrow(new BusinessException(503, "DIAGNOSIS_REPORT_REFERENCE_UNKNOWN", "safe"));
     assertThatThrownBy(() -> gateway.generate(mapper.createObjectNode(), List.of(hit)))
         .isInstanceOf(BusinessException.class);

@@ -36,7 +36,9 @@ class DiagnosisToolGroundingTest {
         now,
         "hash",
         List.of(new Observation("heap_used_bytes", "1234", "bytes", now, null)),
-        current);
+        current,
+        "INTERNAL",
+        now.plusSeconds(86400));
   }
 
   String report(String refs) {

@@ -423,4 +423,174 @@ class ReadOnlyToolConnectorTest {
       throw new AssertionError(e);
     }
   }
+
+  @Test
+  void prometheusKeepsExactMillisecondWindowAndTimestamp() {
+    Instant start = from.plusMillis(123), end = start.plusSeconds(60);
+    response.set(
+        "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"values\":[[1793404800.123,\"42\"],[1793404860.123,\"43\"]]}]}}");
+    var result =
+        connector()
+            .execute(
+                target("HTTP"),
+                new ToolRequest(
+                    "order-service", "dev", "query_metrics", start, end, 5, "THREAD_COUNT", null));
+    assertThat(result.status()).isEqualTo("SUCCESS");
+    assertThat(result.observations())
+        .extracting(Observation::observedAt)
+        .containsExactlyInAnyOrder(start, end);
+    assertThat(URLDecoder.decode(path.get(), StandardCharsets.UTF_8))
+        .contains("start=1793404800.123", "end=1793404860.123");
+  }
+
+  @Test
+  void prometheusRoundsQueryInsideSubMillisecondRequestedWindow() {
+    Instant start = from.plusNanos(123_456_789), end = start.plusSeconds(60);
+    response.set(
+        "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"values\":[[1793404800.124,\"42\"],[1793404860.123,\"43\"]]}]}}");
+    var result =
+        connector()
+            .execute(
+                target("HTTP"),
+                new ToolRequest(
+                    "order-service", "dev", "query_metrics", start, end, 5, "THREAD_COUNT", null));
+    assertThat(result.status()).isEqualTo("SUCCESS");
+    assertThat(URLDecoder.decode(path.get(), StandardCharsets.UTF_8))
+        .contains("start=1793404800.124", "end=1793404860.123");
+  }
+
+  @Test
+  void prometheusParsesDecimalNanosecondsWithoutFloatingPointRounding() {
+    Instant start = from.plusNanos(123_456_789);
+    response.set(
+        "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"values\":[[1793404800.123456789,\"42\"]]}]}}");
+    var result =
+        connector()
+            .execute(
+                target("HTTP"),
+                new ToolRequest(
+                    "order-service", "dev", "query_metrics", start, to, 5, "THREAD_COUNT", null));
+    assertThat(result.status()).isEqualTo("SUCCESS");
+    assertThat(result.observations().getFirst().observedAt()).isEqualTo(start);
+  }
+
+  @Test
+  void prometheusStillRejectsPointBeforeExactRequestedStart() {
+    Instant start = from.plusNanos(123_456_789);
+    response.set(
+        "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"values\":[[1793404800.123456788,\"42\"]]}]}}");
+    var result =
+        connector()
+            .execute(
+                target("HTTP"),
+                new ToolRequest(
+                    "order-service", "dev", "query_metrics", start, to, 5, "THREAD_COUNT", null));
+    assertThat(result.status()).isEqualTo("FAILED");
+    assertThat(result.code()).isEqualTo("TOOL_INVALID_RESPONSE");
+  }
+
+  @Test
+  void businessSelectorsUseFixedPrometheusExpressionsAndUnits() {
+    for (var entry :
+        Map.of(
+                "HTTP_REQUEST_RATE", "requests/s",
+                "HTTP_ERROR_RATIO", "ratio",
+                "HTTP_P99_LATENCY_MS", "ms")
+            .entrySet()) {
+      response.set(
+          "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"values\":[[1793404800,\"0.25\"]]}]}}");
+      var result =
+          connector().execute(target("HTTP"), query("query_metrics", entry.getKey(), null));
+      assertThat(result.status()).as(entry.getKey()).isEqualTo("SUCCESS");
+      assertThat(result.observations().getFirst().name()).isEqualTo(entry.getKey());
+      assertThat(result.observations().getFirst().unit()).isEqualTo(entry.getValue());
+      String request = URLDecoder.decode(path.get(), StandardCharsets.UTF_8);
+      assertThat(request)
+          .contains(
+              "application=\"orders.1\"",
+              "environment=\"dev\"",
+              "uri!~",
+              "/actuator(/.*)?",
+              "/metrics",
+              "/health");
+      if (entry.getKey().equals("HTTP_P99_LATENCY_MS"))
+        assertThat(request)
+            .contains("histogram_quantile(0.99", "http_server_requests_seconds_bucket", "1000");
+      else assertThat(request).contains("http_server_requests_seconds_count", "rate(");
+      if (entry.getKey().equals("HTTP_ERROR_RATIO"))
+        assertThat(request).contains("5..", "/").doesNotContain("clamp_min");
+    }
+  }
+
+  @Test
+  void businessErrorRatioOutsideUnitRangeIsRejected() {
+    response.set(
+        "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"values\":[[1793404800,\"1.01\"]]}]}}");
+    var result =
+        connector().execute(target("HTTP"), query("query_metrics", "HTTP_ERROR_RATIO", null));
+    assertThat(result.status()).isEqualTo("FAILED");
+    assertThat(result.code()).isEqualTo("TOOL_INVALID_RESPONSE");
+    assertThat(result.observations()).isEmpty();
+  }
+
+  @Test
+  void selfCannotSubstituteCpuForBusinessMetrics() {
+    var self =
+        new ServiceTarget(
+            "self",
+            "oncall-alert-service",
+            "dev",
+            "本机",
+            true,
+            "SELF",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            1);
+    for (String selector :
+        List.of("HTTP_REQUEST_RATE", "HTTP_ERROR_RATIO", "HTTP_P99_LATENCY_MS")) {
+      var request =
+          new ToolRequest(self.service(), "dev", "query_metrics", from, to, 5, selector, null);
+      var result = connector().execute(self, request);
+      assertThat(result.status()).as(selector).isEqualTo("NOT_CONFIGURED");
+      assertThat(result.observations()).isEmpty();
+    }
+    assertThat(path.get()).isNull();
+  }
+
+  @Test
+  void emptyBusinessTrafficIsNotReportedAsRecovered() {
+    response.set("{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[]}}");
+    var result =
+        connector().execute(target("HTTP"), query("query_metrics", "HTTP_ERROR_RATIO", null));
+    assertThat(result.status()).isEqualTo("PARTIAL");
+    assertThat(result.code()).isEqualTo("TOOL_NO_DATA");
+    assertThat(result.observations()).isEmpty();
+  }
+
+  @Test
+  void prometheusHonorsRequestedFiveSecondSampleInterval() {
+    response.set(
+        "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"values\":[[1793404800,\"2\"]]}]}}");
+    var request =
+        new ToolRequest(
+            "order-service", "dev", "query_metrics", from, to, 100, "HTTP_REQUEST_RATE", null, 5);
+    var result = connector().execute(target("HTTP"), request);
+    assertThat(result.status()).isEqualTo("SUCCESS");
+    assertThat(URLDecoder.decode(path.get(), StandardCharsets.UTF_8)).contains("step=5");
+  }
+
+  @Test
+  void noTrafficNanRatioDoesNotBecomeZeroEvidence() {
+    response.set(
+        "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"values\":[[1793404800,\"NaN\"]]}]}}");
+    var result =
+        connector().execute(target("HTTP"), query("query_metrics", "HTTP_ERROR_RATIO", null));
+    assertThat(result.status()).isEqualTo("PARTIAL");
+    assertThat(result.code()).isEqualTo("TOOL_NO_DATA");
+    assertThat(result.observations()).isEmpty();
+  }
 }

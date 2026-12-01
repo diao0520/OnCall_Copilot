@@ -5,26 +5,67 @@ import static io.oncall.alert.knowledge.KnowledgeModels.*;
 import io.oncall.alert.RequestContext;
 import io.oncall.common.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Valid;
+import jakarta.validation.Validator;
 import jakarta.validation.constraints.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/knowledge")
 public class KnowledgeController {
   private final KnowledgeService service;
   private final KnowledgeRepository repository;
+  private final DocumentTextExtractor extractor;
+  private final Validator validator;
 
-  public KnowledgeController(KnowledgeService service, KnowledgeRepository repository) {
+  public KnowledgeController(
+      KnowledgeService service,
+      KnowledgeRepository repository,
+      DocumentTextExtractor extractor,
+      Validator validator) {
     this.service = service;
     this.repository = repository;
+    this.extractor = extractor;
+    this.validator = validator;
   }
 
   @PostMapping(value = "/documents", consumes = "application/json")
   Object upload(@Valid @RequestBody Upload body, Authentication auth, HttpServletRequest request) {
+    DocumentTextExtractor.requireTextUpload(body.filename());
     return ResponseEntity.accepted().body(ok(service.upload(body, auth), request));
+  }
+
+  @PostMapping(value = "/documents", consumes = "multipart/form-data")
+  Object uploadFile(
+      @RequestPart("metadata") Upload metadata,
+      @RequestPart("file") MultipartFile file,
+      Authentication auth,
+      HttpServletRequest request) {
+    return ResponseEntity.accepted()
+        .body(ok(service.upload(parse(file, metadata, auth), auth), request));
+  }
+
+  @PostMapping(value = "/documents/{id}/versions", consumes = "multipart/form-data")
+  Object versionFile(
+      @PathVariable String id,
+      @RequestPart("metadata") Upload metadata,
+      @RequestPart("file") MultipartFile file,
+      Authentication auth,
+      HttpServletRequest request) {
+    return ResponseEntity.accepted()
+        .body(ok(service.newVersion(id, parse(file, metadata, auth), auth), request));
+  }
+
+  private Upload parse(MultipartFile file, Upload metadata, Authentication auth) {
+    repository.requireAdmin(auth);
+    Upload parsed = extractor.extract(file, metadata);
+    var violations = validator.validate(parsed);
+    if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
+    return parsed;
   }
 
   @GetMapping("/documents")
@@ -65,6 +106,7 @@ public class KnowledgeController {
       @Valid @RequestBody Upload body,
       Authentication auth,
       HttpServletRequest request) {
+    DocumentTextExtractor.requireTextUpload(body.filename());
     return ResponseEntity.accepted().body(ok(service.newVersion(id, body, auth), request));
   }
 

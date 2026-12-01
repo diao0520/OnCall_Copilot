@@ -1,11 +1,14 @@
 package io.oncall.alert.notification;
 
-import java.sql.Timestamp;
+import io.oncall.alert.TraceContext;
+import io.oncall.alert.notification.internal.NoticeDeliveryRepository;
+import io.oncall.alert.platform.CapacityStages;
+import io.oncall.alert.platform.WorkerSchedulers;
+import io.oncall.alert.policy.NotificationStatus;
 import java.time.Instant;
 import java.util.UUID;
 import org.slf4j.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -15,25 +18,33 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ConditionalOnProperty(name = "oncall.notification.enabled", havingValue = "true")
 public class NotificationWorker {
   private static final Logger LOG = LoggerFactory.getLogger(NotificationWorker.class);
-  private final JdbcTemplate jdbc;
+  private final NoticeDeliveryRepository notices;
   private final NotificationSender sender;
   private final NotificationProperties properties;
   private final TransactionTemplate transaction;
+  private final NotificationPolicy policy;
+  private String suppressedCursor = "";
 
   public NotificationWorker(
-      JdbcTemplate jdbc,
+      NoticeDeliveryRepository notices,
       NotificationSender sender,
       NotificationProperties properties,
-      PlatformTransactionManager manager) {
-    this.jdbc = jdbc;
+      PlatformTransactionManager manager,
+      NotificationPolicy policy) {
+    this.notices = notices;
     this.sender = sender;
     this.properties = properties;
+    this.policy = policy;
     transaction = new TransactionTemplate(manager);
+    transaction.setIsolationLevel(
+        org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
-  private record Claim(String id, String token, String message) {}
+  private record Claim(String id, String token, String message, String traceId) {}
 
-  @Scheduled(fixedDelayString = "${oncall.notification.worker-delay-ms:500}")
+  @Scheduled(
+      scheduler = WorkerSchedulers.DELIVERY,
+      fixedDelayString = "${oncall.notification.worker-delay-ms:500}")
   public void scheduled() {
     try {
       dispatch();
@@ -43,74 +54,100 @@ public class NotificationWorker {
   }
 
   public void dispatch() {
-    Claim claim = transaction.execute(tx -> claim());
-    if (claim == null) return;
-    NotificationSender.Result result;
-    try {
-      result = sender.send(claim.message());
-    } catch (Exception e) {
-      result =
-          new NotificationSender.Result(
-              NotificationSender.Outcome.DELIVERY_UNCERTAIN, "DELIVERY_UNCERTAIN");
+    var sample = CapacityStages.enabled() ? new NotificationPolicy.Sample() : null;
+    Claim claim = transaction.execute(tx -> claim(sample));
+    if (sample != null) {
+      LOG.info(
+          "CAP_NOTIFY {} {} {} {} {} {} {} {} {} {}",
+          sample.connection,
+          sample.lockEpoch,
+          System.currentTimeMillis(),
+          sample.branch,
+          sample.waitNanos,
+          System.nanoTime() - sample.locked,
+          sample.rows,
+          sample.checks,
+          sample.transitions,
+          sample.claimNanos);
     }
-    finish(claim, result);
+    if (claim == null) return;
+    try (var context = TraceContext.open(claim.traceId())) {
+      long sendStart = System.nanoTime();
+      NotificationSender.Result result;
+      try {
+        result = sender.send(claim.message());
+      } catch (Exception e) {
+        result =
+            new NotificationSender.Result(
+                NotificationSender.Outcome.DELIVERY_UNCERTAIN, "DELIVERY_UNCERTAIN");
+      }
+      if (sample != null)
+        LOG.info(
+            "CAP_SEND {} {} {}",
+            System.currentTimeMillis(),
+            System.nanoTime() - sendStart,
+            result.outcome());
+      finish(claim, result);
+      if (TraceContext.currentId() != null)
+        LOG.debug("通知发送完成 taskId={} outcome={}", claim.id(), result.outcome());
+    }
   }
 
-  private Claim claim() {
-    Instant now = jdbc.queryForObject("SELECT CURRENT_TIMESTAMP(6)", Timestamp.class).toInstant();
-    jdbc.update(
-        "UPDATE notification_task SET status='DELIVERY_UNCERTAIN',last_error='LEASE_EXPIRED',claim_token=NULL WHERE status='CLAIMED' AND lease_until<?",
-        Timestamp.from(now));
-    var gate =
-        jdbc.queryForObject(
-            "SELECT next_allowed_at FROM notification_channel_gate WHERE channel='WECOM' FOR UPDATE",
-            Timestamp.class);
-    if (gate != null && gate.toInstant().isAfter(now)) return null;
-    var rows =
-        jdbc.queryForList(
-            "SELECT id,message_text FROM notification_task WHERE status='PENDING' AND (attempts=0 OR next_attempt_at<=?) ORDER BY created_at,id LIMIT 1 FOR UPDATE",
-            Timestamp.from(now));
-    if (rows.isEmpty()) return null;
-    String id = (String) rows.getFirst().get("id"), token = UUID.randomUUID().toString();
-    jdbc.update(
-        "UPDATE notification_task SET status='CLAIMED',attempts=attempts+1,claim_token=?,lease_until=? WHERE id=?",
-        token,
-        Timestamp.from(now.plusSeconds(properties.leaseSeconds())),
-        id);
-    jdbc.update(
-        "UPDATE notification_channel_gate SET next_allowed_at=? WHERE channel='WECOM'",
-        Timestamp.from(now.plusSeconds(properties.minIntervalSeconds())));
-    return new Claim(id, token, (String) rows.getFirst().get("message_text"));
+  private Claim claim(NotificationPolicy.Sample sample) {
+    if (sample != null) sample.connection = notices.connectionId();
+    long lockStart = System.nanoTime();
+    policy.lock();
+    if (sample != null) {
+      sample.locked = System.nanoTime();
+      sample.waitNanos = sample.locked - lockStart;
+      sample.lockEpoch = System.currentTimeMillis();
+    }
+    Instant now = notices.databaseNow();
+    notices.expireClaims(now);
+    var gate = notices.lockChannel();
+    boolean limited = gate.nextAllowed().isAfter(now);
+    if (sample != null) sample.branch = gate.paused() ? "paused" : limited ? "limited" : "open";
+    suppressedCursor = policy.reconcileSuppressed(now, suppressedCursor, sample);
+    if (gate.paused() || limited) return null;
+    long claimStart = System.nanoTime();
+    var rows = notices.lockPending(now, NotificationPolicy.BATCH_SIZE);
+    if (sample != null) sample.rows += rows.size();
+    var selected =
+        rows.stream().filter(row -> policy.reconcileTask(now, sample, row.state())).findFirst();
+    if (selected.isEmpty()) {
+      if (sample != null) sample.claimNanos = System.nanoTime() - claimStart;
+      return null;
+    }
+    var row = selected.get();
+    String id = row.state().id(), token = UUID.randomUUID().toString();
+    notices.claim(id, token, now.plusSeconds(properties.leaseSeconds()));
+    notices.reserveChannelUntil(now.plusSeconds(properties.minIntervalSeconds()));
+    if (sample != null) sample.claimNanos = System.nanoTime() - claimStart;
+    return new Claim(id, token, row.message(), row.traceId());
   }
 
   private void finish(Claim claim, NotificationSender.Result result) {
     transaction.executeWithoutResult(
         tx -> {
-          var rows =
-              jdbc.queryForList(
-                  "SELECT attempts FROM notification_task WHERE id=? AND status='CLAIMED' AND claim_token=? FOR UPDATE",
-                  claim.id(),
-                  claim.token());
-          if (rows.isEmpty()) return;
-          int attempts = ((Number) rows.getFirst().get("attempts")).intValue();
-          String status =
+          Integer attempts = notices.claimedAttempts(claim.id(), claim.token());
+          if (attempts == null) return;
+          var status =
               switch (result.outcome()) {
-                case SENT -> "SENT";
-                case DELIVERY_UNCERTAIN -> "DELIVERY_UNCERTAIN";
-                case RETRYABLE_FAILURE -> attempts >= 5 ? "DLQ" : "PENDING";
+                case SENT -> NotificationStatus.SENT;
+                case DELIVERY_UNCERTAIN -> NotificationStatus.DELIVERY_UNCERTAIN;
+                case RETRYABLE_FAILURE -> NotificationStatus.afterRetryableFailure(attempts);
               };
           String safeCode =
               result.code() != null && result.code().matches("[A-Z0-9_]{1,60}")
                   ? result.code()
                   : "DELIVERY_FAILED";
-          jdbc.update(
-              "UPDATE notification_task SET status=?,next_attempt_at=?,sent_at=?,last_error=?,claim_token=NULL,lease_until=NULL WHERE id=? AND claim_token=?",
-              status,
-              Timestamp.from(Instant.now().plusSeconds(Math.min(300, 1L << attempts))),
-              status.equals("SENT") ? Timestamp.from(Instant.now()) : null,
-              status.equals("SENT") ? null : safeCode,
+          notices.finish(
               claim.id(),
-              claim.token());
+              claim.token(),
+              status,
+              Instant.now().plusSeconds(Math.min(300, 1L << attempts)),
+              status == NotificationStatus.SENT ? Instant.now() : null,
+              status == NotificationStatus.SENT ? null : safeCode);
         });
   }
 }

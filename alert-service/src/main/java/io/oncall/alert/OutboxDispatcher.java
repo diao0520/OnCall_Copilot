@@ -1,126 +1,242 @@
 package io.oncall.alert;
 
 import io.oncall.alert.messaging.*;
-import java.sql.Timestamp;
+import io.oncall.alert.messaging.AlertOutbox.Claimed;
+import io.oncall.alert.messaging.AlertOutbox.Wave;
+import io.oncall.alert.platform.CapacityStages;
+import io.oncall.alert.platform.WorkerConnectionScope;
+import io.oncall.alert.platform.WorkerSchedulers;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.slf4j.*;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 public class OutboxDispatcher {
   private static final Logger LOG = LoggerFactory.getLogger(OutboxDispatcher.class);
-  private final JdbcTemplate jdbc;
+  private final AlertOutbox outbox;
   private final MessageTransport transport;
-  private final TransactionTemplate transaction;
+  private final int publishSlots;
   private final OnCallProperties properties;
   private final MessagingProperties messaging;
+  private final OutboxMetrics metrics;
+  private static final int BATCH_LIMIT = 100;
+  private long lastScheduledEnd;
 
-  private record Claimed(String id, String token, MessageEnvelope event) {}
-
+  @Autowired
   public OutboxDispatcher(
-      JdbcTemplate jdbc,
+      AlertOutbox outbox,
       MessageTransport transport,
-      PlatformTransactionManager manager,
       OnCallProperties properties,
-      MessagingProperties messaging) {
-    this.jdbc = jdbc;
-    this.transport = transport;
-    this.transaction = new TransactionTemplate(manager);
-    this.properties = properties;
-    this.messaging = messaging;
+      MessagingProperties messaging,
+      OutboxMetrics metrics,
+      @Value("${oncall.messaging.publish-slots:12}") Integer publishSlots) {
+    this(
+        outbox,
+        transport,
+        properties,
+        messaging,
+        metrics,
+        "rocketmq".equals(messaging.mode()) ? publishSlots.intValue() : 0);
   }
 
-  @Scheduled(fixedDelayString = "${oncall.worker-delay-ms:500}")
+  public OutboxDispatcher(
+      AlertOutbox outbox,
+      MessageTransport transport,
+      OnCallProperties properties,
+      MessagingProperties messaging,
+      OutboxMetrics metrics) {
+    this(outbox, transport, properties, messaging, metrics, 0);
+  }
+
+  OutboxDispatcher(
+      AlertOutbox outbox,
+      MessageTransport transport,
+      OnCallProperties properties,
+      MessagingProperties messaging,
+      OutboxMetrics metrics,
+      int publishSlots) {
+    if (publishSlots < 0 || publishSlots > 32) throw new IllegalArgumentException("publish-slots");
+    this.publishSlots = publishSlots;
+    this.outbox = outbox;
+    this.transport = transport;
+    this.properties = properties;
+    this.messaging = messaging;
+    this.metrics = metrics;
+  }
+
+  @Scheduled(
+      scheduler = WorkerSchedulers.DELIVERY,
+      fixedDelayString = "${oncall.worker-delay-ms:500}")
   public void scheduled() {
     if (properties.workerEnabled())
       try {
-        dispatch();
+        long started = System.nanoTime();
+        long gap = lastScheduledEnd == 0 ? -1 : started - lastScheduledEnd;
+        try {
+          dispatch(
+              CapacityStages.enabled() && Boolean.getBoolean("oncall.capacity.outbox-rounds"), gap);
+        } finally {
+          lastScheduledEnd = System.nanoTime();
+        }
       } catch (Exception e) {
         LOG.error("Outbox调度失败 type={}", e.getClass().getSimpleName());
       }
   }
 
   public void dispatch() {
-    var ids =
-        jdbc.queryForList(
-            "SELECT id FROM outbox_event WHERE (status='PENDING' AND (attempts=0 OR next_attempt_at<=?)) OR (status='PUBLISHING' AND lease_until<?) ORDER BY created_at,id LIMIT 100",
-            String.class,
-            Timestamp.from(Instant.now()),
-            Timestamp.from(Instant.now()));
-    for (String id : ids) {
-      Claimed claimed = transaction.execute(tx -> claim(id));
-      if (claimed == null) continue;
-      try {
-        transport.publish(claimed.event());
-        jdbc.update(
-            "UPDATE outbox_event SET status='PUBLISHED',published_at=?,last_error=NULL,claim_token=NULL,lease_until=NULL WHERE id=? AND status='PUBLISHING' AND claim_token=?",
-            Timestamp.from(Instant.now()),
-            id,
-            claimed.token());
-      } catch (Exception e) {
-        failure(claimed, e);
-      }
+    dispatch(false, -1);
+  }
+
+  private synchronized void dispatch(boolean sample, long gap) {
+    if (publishSlots > 0) {
+      dispatchBatch(sample, gap);
+    } else {
+      dispatchSerial(sample, gap);
     }
   }
 
-  private Claimed claim(String id) {
-    var rows = jdbc.queryForList("SELECT * FROM outbox_event WHERE id=? FOR UPDATE", id);
-    if (rows.isEmpty()) return null;
-    var row = rows.getFirst();
-    String state = (String) row.get("status");
-    Instant now = Instant.now();
-    boolean pending =
-        state.equals("PENDING")
-            && (((Number) row.get("attempts")).intValue() == 0
-                || !((Timestamp) row.get("next_attempt_at")).toInstant().isAfter(now));
-    boolean expired =
-        state.equals("PUBLISHING")
-            && row.get("lease_until") != null
-            && ((Timestamp) row.get("lease_until")).toInstant().isBefore(now);
-    if (!pending && !expired) return null;
-    String token = UUID.randomUUID().toString();
-    jdbc.update(
-        "UPDATE outbox_event SET status='PUBLISHING',claim_token=?,lease_until=?,send_attempts=send_attempts+1 WHERE id=?",
-        token,
-        Timestamp.from(now.plusSeconds(messaging.leaseSeconds())),
-        id);
-    var event =
-        new MessageEnvelope(
-            (String) row.get("event_id"),
-            "ALERT_RECEIVED",
-            1,
-            "ALERT",
-            (String) row.get("alert_event_id"),
-            1,
-            ((Timestamp) row.get("created_at")).toInstant(),
-            "alert-service");
-    return new Claimed(id, token, event);
+  private void dispatchSerial(boolean sample, long gap) {
+    long startEpoch = sample ? System.currentTimeMillis() : 0;
+    String before = sample ? outbox.backlog() : "";
+    long queryStarted = System.nanoTime();
+    var ids = outbox.candidates(BATCH_LIMIT);
+    long queryNanos = System.nanoTime() - queryStarted;
+    int claims = 0, confirmed = 0, written = 0;
+    for (String id : ids) {
+      long claimStarted = System.nanoTime();
+      Claimed claimed = outbox.claim(id);
+      if (claimed == null) continue;
+      claims++;
+      CapacityStages.mark(claimed.event().eventId(), "claim", System.nanoTime() - claimStarted);
+      try {
+        long publishStarted = System.nanoTime();
+        publish(claimed);
+        confirmed++;
+        CapacityStages.mark(
+            claimed.event().eventId(), "broker", System.nanoTime() - publishStarted);
+        long writeStarted = System.nanoTime();
+        written += outbox.writePublished(claimed);
+        CapacityStages.mark(
+            claimed.event().eventId(), "outbox_write", System.nanoTime() - writeStarted);
+      } catch (Exception e) {
+        outbox.failure(claimed, e);
+      }
+    }
+    if (sample) {
+      String after = outbox.backlog();
+      LOG.info(
+          "CAP_OUTBOX_ROUND {} {} {} {} {} {} {} {} {} {}",
+          startEpoch,
+          System.currentTimeMillis(),
+          gap,
+          queryNanos,
+          ids.size(),
+          claims,
+          confirmed,
+          written,
+          before,
+          after);
+    }
   }
 
-  private void failure(Claimed claimed, Exception error) {
-    LOG.warn("Outbox发布失败 id={} type={}", claimed.id(), error.getClass().getSimpleName());
-    transaction.executeWithoutResult(
-        tx -> {
-          var rows =
-              jdbc.queryForList(
-                  "SELECT attempts FROM outbox_event WHERE id=? AND status='PUBLISHING' AND claim_token=? FOR UPDATE",
-                  claimed.id(),
-                  claimed.token());
-          if (rows.isEmpty()) return;
-          int attempts = ((Number) rows.getFirst().get("attempts")).intValue() + 1;
-          jdbc.update(
-              "UPDATE outbox_event SET attempts=?,status=?,next_attempt_at=?,last_error=?,claim_token=NULL,lease_until=NULL WHERE id=? AND claim_token=?",
-              attempts,
-              attempts >= messaging.maxAttempts() ? "DLQ" : "PENDING",
-              Timestamp.from(Instant.now().plusSeconds(Math.min(60, 1L << attempts))),
-              error.getClass().getSimpleName(),
-              claimed.id(),
-              claimed.token());
-        });
+  private enum Publication {
+    UNCONFIRMED,
+    CONFIRMED,
+    WRITTEN
+  }
+
+  private void dispatchBatch(boolean sample, long gap) {
+    long startEpoch = sample ? System.currentTimeMillis() : 0;
+    String before = sample ? outbox.backlog() : "";
+    long selectNanos = 0;
+    int claims = 0, confirmed = 0, written = 0;
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      while (claims < BATCH_LIMIT) {
+        int limit = Math.min(publishSlots, BATCH_LIMIT - claims);
+        long waveStarted = System.nanoTime();
+        Wave wave = outbox.claimWave(limit);
+        long waveEpoch = System.currentTimeMillis();
+        long waveNanos = System.nanoTime() - waveStarted;
+        selectNanos += wave.selectedNanos();
+        if (sample)
+          LOG.info(
+              "CAP_OUTBOX_WAVE {} {} {} {}",
+              waveEpoch,
+              wave.events().size(),
+              wave.selectedNanos(),
+              waveNanos);
+        if (wave.events().isEmpty()) break;
+        claims += wave.events().size();
+        var tasks = new ArrayList<Future<Publication>>(wave.events().size());
+        for (Claimed event : wave.events()) {
+          CapacityStages.mark(event.event().eventId(), "claim", 0);
+          tasks.add(
+              executor.submit(
+                  () ->
+                      WorkerConnectionScope.call(() -> publishClaimed(event, wave.leaseUntil()))));
+        }
+        for (var task : tasks) {
+          Publication result = task.get();
+          if (result != Publication.UNCONFIRMED) confirmed++;
+          if (result == Publication.WRITTEN) written++;
+        }
+        if (wave.events().size() < limit) break;
+      }
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Outbox dispatch interrupted", interrupted);
+    } catch (java.util.concurrent.ExecutionException failed) {
+      throw new IllegalStateException("Outbox send worker failed", failed.getCause());
+    }
+    if (sample)
+      LOG.info(
+          "CAP_OUTBOX_ROUND {} {} {} {} {} {} {} {} {} {}",
+          startEpoch,
+          System.currentTimeMillis(),
+          gap,
+          selectNanos,
+          claims,
+          claims,
+          confirmed,
+          written,
+          before,
+          outbox.backlog());
+  }
+
+  private Publication publishClaimed(Claimed claimed, Instant leaseUntil) {
+    if (!Instant.now().plusMillis(messaging.sendTimeoutMs()).isBefore(leaseUntil))
+      return Publication.UNCONFIRMED;
+    long sendStarted = System.nanoTime();
+    try {
+      publish(claimed);
+    } catch (Exception error) {
+      outbox.failure(claimed, error);
+      return Publication.UNCONFIRMED;
+    }
+    CapacityStages.mark(claimed.event().eventId(), "broker", System.nanoTime() - sendStarted);
+    long writeStarted = System.nanoTime();
+    try {
+      int saved = outbox.writePublished(claimed);
+      if (saved > 0)
+        CapacityStages.mark(
+            claimed.event().eventId(), "outbox_write", System.nanoTime() - writeStarted);
+      return saved > 0 ? Publication.WRITTEN : Publication.CONFIRMED;
+    } catch (org.springframework.dao.DataAccessException missedWrite) {
+      LOG.warn(
+          "Outbox broker confirmed but write failed id={} type={}",
+          claimed.id(),
+          missedWrite.getClass().getSimpleName());
+      return Publication.CONFIRMED;
+    }
+  }
+
+  private void publish(Claimed claimed) throws Exception {
+    metrics.publish(OutboxMetrics.Queue.ALERT, () -> transport.publish(claimed.event()));
   }
 }

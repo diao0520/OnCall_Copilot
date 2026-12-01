@@ -3,9 +3,11 @@ package io.oncall.alert.messaging;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.oncall.alert.IncidentAggregator;
-import java.sql.Timestamp;
+import io.oncall.alert.TraceContext;
+import io.oncall.alert.platform.CapacityStages;
 import java.time.Instant;
-import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -13,97 +15,190 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class MessageConsumer {
+  private static final Logger LOG = LoggerFactory.getLogger(MessageConsumer.class);
+
   public enum Result {
     PROCESSED,
     DUPLICATE,
     QUARANTINED
   }
 
-  private final JdbcTemplate jdbc;
+  private final AlertOutbox storage;
+  private final io.micrometer.core.instrument.MeterRegistry meters;
   private final IncidentAggregator aggregator;
   private final ObjectMapper mapper;
   private final MessagingProperties properties;
   private final TransactionTemplate transaction;
+  private final AggregationLocks locks;
 
   public MessageConsumer(
       JdbcTemplate jdbc,
+      AlertOutbox storage,
       IncidentAggregator aggregator,
       ObjectMapper mapper,
       MessagingProperties properties,
-      PlatformTransactionManager manager) {
-    this.jdbc = jdbc;
+      PlatformTransactionManager manager,
+      io.micrometer.core.instrument.MeterRegistry meters) {
+    this.locks = new AggregationLocks(jdbc, properties.consumeTimeoutSeconds());
+    this.storage = storage;
+    this.meters = meters;
     this.aggregator = aggregator;
     this.mapper = mapper;
     this.properties = properties;
     this.transaction = new TransactionTemplate(manager);
+    this.transaction.setIsolationLevel(
+        org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
     this.transaction.setTimeout(properties.consumeTimeoutSeconds());
   }
 
   public Result consume(MessageEnvelope envelope) {
-    return transaction.execute(
-        tx -> {
-          lock();
-          if (!valid(envelope)) {
-            quarantineInside(bytes(envelope), "INVALID_SCHEMA", null);
-            return Result.QUARANTINED;
-          }
-          var rows =
-              jdbc.queryForList(
-                  "SELECT alert_event_id FROM outbox_event WHERE event_id=?",
-                  String.class,
-                  envelope.eventId());
-          if (rows.isEmpty() || !rows.getFirst().equals(envelope.aggregateId())) {
-            quarantineInside(
-                bytes(envelope), rows.isEmpty() ? "UNKNOWN_EVENT" : "PAYLOAD_MISMATCH", null);
-            return Result.QUARANTINED;
-          }
-          if (!jdbc.queryForList(
-                  "SELECT event_id FROM processed_event WHERE consumer_group=? AND event_id=?",
-                  String.class,
-                  properties.consumerGroup(),
-                  envelope.eventId())
-              .isEmpty()) return Result.DUPLICATE;
-          aggregator.consume(envelope.aggregateId());
-          jdbc.update(
-              "INSERT INTO processed_event(event_id,consumer_group,processed_at) VALUES(?,?,?)",
-              envelope.eventId(),
-              properties.consumerGroup(),
-              Timestamp.from(Instant.now()));
-          return Result.PROCESSED;
-        });
+    String eventId = envelope == null ? null : envelope.eventId();
+    long started = System.nanoTime();
+    CapacityStages.mark(eventId, "consume", 0);
+    CapacityStages.begin(eventId);
+    Result result;
+    Instant[] received = new Instant[1];
+    try {
+      result =
+          transaction.execute(
+              tx -> {
+                CapacityStages.elapsed("tx_begin", started);
+                if (CapacityStages.enabled()
+                    && eventId != null
+                    && eventId.matches("[a-fA-F0-9-]{36}")) {
+                  Long connectionId = storage.connectionId();
+                  org.slf4j.LoggerFactory.getLogger(MessageConsumer.class)
+                      .info("CAP_TX {} {} {}", eventId, connectionId, System.currentTimeMillis());
+                }
+                boolean mysql = locks.enter();
+                long held = System.nanoTime();
+                if (!valid(envelope)) {
+                  quarantineInside(bytes(envelope), "INVALID_SCHEMA", null, mysql);
+                  return Result.QUARANTINED;
+                }
+                long phase = System.nanoTime();
+                var routing = storage.routing(envelope.eventId());
+                CapacityStages.elapsed("identity", phase);
+                if (routing == null || !envelope.aggregateId().equals(routing.alertId())) {
+                  quarantineInside(
+                      bytes(envelope),
+                      routing == null ? "UNKNOWN_EVENT" : "PAYLOAD_MISMATCH",
+                      null,
+                      mysql);
+                  return Result.QUARANTINED;
+                }
+                try (var context = TraceContext.open(routing.traceId())) {
+                  if (mysql) {
+                    var event = routing;
+                    locks.group(
+                        event.group(), event.environment(), event.cluster(), event.legacy());
+                    held = System.nanoTime();
+                  }
+                  phase = System.nanoTime();
+                  boolean duplicate =
+                      storage.processed(properties.consumerGroup(), envelope.eventId());
+                  CapacityStages.elapsed("dedup", phase);
+                  if (duplicate) return Result.DUPLICATE;
+                  received[0] = routing.receivedAt();
+                  phase = System.nanoTime();
+                  if (mysql) aggregator.consumeWithPolicyLock(envelope.aggregateId());
+                  else aggregator.consume(envelope.aggregateId());
+                  CapacityStages.elapsed("aggregate", phase);
+                  phase = System.nanoTime();
+                  storage.markProcessed(
+                      envelope.eventId(), properties.consumerGroup(), Instant.now());
+                  CapacityStages.elapsed("processed_write", phase);
+                  CapacityStages.mark(eventId, "processed", System.nanoTime() - started);
+                  if (CapacityStages.enabled()) {
+                    long lockAcquired = held;
+                    org.springframework.transaction.support.TransactionSynchronizationManager
+                        .registerSynchronization(
+                            new org.springframework.transaction.support
+                                .TransactionSynchronization() {
+                              private long before;
+
+                              @Override
+                              public void beforeCommit(boolean readOnly) {
+                                before = System.nanoTime();
+                                CapacityStages.elapsed("lock_held_precommit", lockAcquired);
+                              }
+
+                              @Override
+                              public void afterCommit() {
+                                CapacityStages.elapsed("commit_return", before);
+                              }
+                            });
+                  }
+                  if (LOG.isDebugEnabled() && TraceContext.currentId() != null)
+                    logAggregationOnCommit(envelope.eventId(), TraceContext.currentId());
+                  return Result.PROCESSED;
+                }
+              });
+    } catch (RuntimeException failure) {
+      meters.counter("oncall.mq.consume.failure", "reason", "retry").increment();
+      meters.counter("oncall.mq.consume.attempts", "outcome", "retry").increment();
+      throw failure;
+    } finally {
+      CapacityStages.end();
+      meters
+          .timer("oncall.mq.consume.latency")
+          .record(System.nanoTime() - started, java.util.concurrent.TimeUnit.NANOSECONDS);
+    }
+    meters
+        .counter(
+            "oncall.mq.consume.attempts",
+            "outcome",
+            result.name().toLowerCase(java.util.Locale.ROOT))
+        .increment();
+    if (result == Result.QUARANTINED)
+      meters.counter("oncall.mq.consume.failure", "reason", "quarantined").increment();
+    if (result == Result.PROCESSED) {
+      CapacityStages.mark(eventId, "commit", System.nanoTime() - started);
+      var latency = java.time.Duration.between(received[0], Instant.now());
+      if (!latency.isNegative())
+        meters.timer("oncall.incident.aggregation.latency").record(latency);
+    }
+    return result;
+  }
+
+  private void logAggregationOnCommit(String eventId, String traceId) {
+    org.springframework.transaction.support.TransactionSynchronizationManager
+        .registerSynchronization(
+            new org.springframework.transaction.support.TransactionSynchronization() {
+              @Override
+              public void afterCommit() {
+                try (var context = TraceContext.open(traceId)) {
+                  LOG.debug("告警聚合已提交 eventId={}", eventId);
+                }
+              }
+            });
   }
 
   public void quarantine(byte[] payload, String reason, String brokerMessageId) {
-    transaction.executeWithoutResult(
-        tx -> {
-          lock();
-          quarantineInside(payload, reason, brokerMessageId);
-        });
+    long started = System.nanoTime();
+    try {
+      transaction.executeWithoutResult(
+          tx -> {
+            boolean mysql = locks.enter();
+            quarantineInside(payload, reason, brokerMessageId, mysql);
+          });
+      meters.counter("oncall.mq.consume.attempts", "outcome", "quarantined").increment();
+      meters.counter("oncall.mq.consume.failure", "reason", "quarantined").increment();
+    } catch (RuntimeException failure) {
+      meters.counter("oncall.mq.consume.attempts", "outcome", "retry").increment();
+      meters.counter("oncall.mq.consume.failure", "reason", "retry").increment();
+      throw failure;
+    } finally {
+      meters
+          .timer("oncall.mq.consume.latency")
+          .record(System.nanoTime() - started, java.util.concurrent.TimeUnit.NANOSECONDS);
+    }
   }
 
-  private void lock() {
-    jdbc.execute(
-        (org.springframework.jdbc.core.ConnectionCallback<Void>)
-            connection -> {
-              if ("MySQL".equalsIgnoreCase(connection.getMetaData().getDatabaseProductName())) {
-                try (var statement = connection.createStatement()) {
-                  statement.execute(
-                      "SET SESSION innodb_lock_wait_timeout=" + properties.consumeTimeoutSeconds());
-                }
-              }
-              return null;
-            });
-    jdbc.queryForObject("SELECT id FROM dispatcher_lock WHERE id=1 FOR UPDATE", Integer.class);
-  }
-
-  private void quarantineInside(byte[] body, String reason, String brokerId) {
+  private void quarantineInside(byte[] body, String reason, String brokerId, boolean mysql) {
     String hash = hashBytes(body);
-    if (!jdbc.queryForList(
-            "SELECT id FROM mq_quarantine WHERE consumer_group=? AND message_key=?",
-            String.class,
-            properties.consumerGroup(),
-            hash)
-        .isEmpty()) return;
+    if (mysql) locks.quarantine(hash);
+    if (storage.quarantined(properties.consumerGroup(), hash)) return;
     String safeReason =
         java.util.Set.of(
                     "INVALID_SCHEMA",
@@ -116,15 +211,7 @@ public class MessageConsumer {
             : "INVALID_SCHEMA";
     String safeBroker =
         brokerId != null && brokerId.matches("[A-Za-z0-9_-]{1,128}") ? brokerId : null;
-    jdbc.update(
-        "INSERT INTO mq_quarantine(id,consumer_group,message_key,reason,broker_message_id,payload_size,created_at) VALUES(?,?,?,?,?,?,?)",
-        UUID.randomUUID().toString(),
-        properties.consumerGroup(),
-        hash,
-        safeReason,
-        safeBroker,
-        body.length,
-        Timestamp.from(Instant.now()));
+    storage.recordQuarantine(properties.consumerGroup(), hash, safeReason, safeBroker, body.length);
   }
 
   private String hashBytes(byte[] body) {

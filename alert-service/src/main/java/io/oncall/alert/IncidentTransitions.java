@@ -1,10 +1,12 @@
 package io.oncall.alert;
 
+import io.oncall.alert.incident.IncidentStatus;
 import io.oncall.common.BusinessException;
 import jakarta.validation.constraints.*;
 import java.sql.Timestamp;
 import java.time.Instant;
-import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.Arrays;
+import java.util.List;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,11 +18,24 @@ public class IncidentTransitions {
       @NotNull @PositiveOrZero Long expectedVersion,
       @NotBlank @Size(max = 1500) String reason) {}
 
-  private final JdbcTemplate jdbc;
+  private enum Action {
+    ACKNOWLEDGE(IncidentStatus.OPEN, IncidentStatus.ACKNOWLEDGED),
+    START_INVESTIGATION(IncidentStatus.ACKNOWLEDGED, IncidentStatus.INVESTIGATING),
+    MARK_MITIGATED(IncidentStatus.INVESTIGATING, IncidentStatus.MITIGATED),
+    RETURN_TO_INVESTIGATION(IncidentStatus.MITIGATED, IncidentStatus.INVESTIGATING);
+
+    final IncidentStatus from;
+    final IncidentStatus to;
+
+    Action(IncidentStatus from, IncidentStatus to) {
+      this.from = from;
+      this.to = to;
+    }
+  }
+
   private final IncidentRepository repository;
 
-  public IncidentTransitions(JdbcTemplate jdbc, IncidentRepository repository) {
-    this.jdbc = jdbc;
+  public IncidentTransitions(IncidentRepository repository) {
     this.repository = repository;
   }
 
@@ -28,28 +43,24 @@ public class IncidentTransitions {
   public IncidentView apply(String id, Request request, Authentication auth) {
     var before = repository.get(id, auth);
     if (before.version() != request.expectedVersion())
-      throw conflict("INCIDENT_VERSION_CONFLICT", "事件已更新，请刷新后操作");
-    String target =
-        switch (request.action()) {
-          case "ACKNOWLEDGE" -> require(before.status(), "OPEN", "ACKNOWLEDGED");
-          case "START_INVESTIGATION" -> {
-            if (before.assigneeId() == null) throw conflict("ASSIGNEE_REQUIRED", "请先认领事件");
-            yield require(before.status(), "ACKNOWLEDGED", "INVESTIGATING");
-          }
-          case "MARK_MITIGATED" -> require(before.status(), "INVESTIGATING", "MITIGATED");
-          case "RETURN_TO_INVESTIGATION" -> require(before.status(), "MITIGATED", "INVESTIGATING");
-          default -> throw conflict("TRANSITION_NOT_ALLOWED", "该动作尚不可用；恢复与关闭需后续验证流程");
-        };
-    boolean ack = target.equals("ACKNOWLEDGED");
+      throw conflict(before, "INCIDENT_VERSION_CONFLICT", "事件已更新，请刷新后操作");
+    var action = parseAction(request.action(), before);
+    if (action == Action.START_INVESTIGATION && before.assigneeId() == null)
+      throw conflict(before, "ASSIGNEE_REQUIRED", "请先指派事件");
+    if (!action.from.name().equals(before.status()))
+      throw conflict(before, "TRANSITION_NOT_ALLOWED", "当前状态不允许此操作");
+    String target = action.to.name();
+    boolean ack = action.to == IncidentStatus.ACKNOWLEDGED;
     int updated =
-        jdbc.update(
-            "UPDATE incident SET status=?,version=version+1,assignee_id=?,acknowledged_at=COALESCE(acknowledged_at,?) WHERE id=? AND version=?",
-            target,
+        repository.writeTransition(
+            id,
+            action.to,
             ack ? auth.getName() : before.assigneeId(),
             ack ? Timestamp.from(Instant.now()) : null,
-            id,
             request.expectedVersion());
-    if (updated != 1) throw conflict("INCIDENT_VERSION_CONFLICT", "事件已更新，请刷新后操作");
+    if (updated != 1)
+      throw conflict(
+          repository.getForUpdate(id, auth), "INCIDENT_VERSION_CONFLICT", "事件已更新，请刷新后操作");
     repository.timeline(
         id,
         "STATUS_CHANGED",
@@ -58,12 +69,26 @@ public class IncidentTransitions {
     return repository.get(id, auth);
   }
 
-  private String require(String current, String required, String next) {
-    if (!current.equals(required)) throw conflict("TRANSITION_NOT_ALLOWED", "当前状态不允许该操作");
-    return next;
+  private Action parseAction(String value, IncidentView current) {
+    try {
+      if (value != null) return Action.valueOf(value);
+    } catch (IllegalArgumentException ignored) {
+      // Unknown API action.
+    }
+    throw conflict(current, "TRANSITION_NOT_ALLOWED", "该动作不可用，恢复关闭需要验证流程");
   }
 
-  private BusinessException conflict(String code, String message) {
-    return new BusinessException(409, code, message);
+  public record ConflictDetails(
+      String currentStatus, long currentVersion, List<String> allowedActions) {}
+
+  private BusinessException conflict(IncidentView current, String code, String message) {
+    var actions =
+        Arrays.stream(Action.values())
+            .filter(action -> action.from.name().equals(current.status()))
+            .filter(action -> action != Action.START_INVESTIGATION || current.assigneeId() != null)
+            .map(Enum::name)
+            .toList();
+    return new BusinessException(
+        409, code, message, new ConflictDetails(current.status(), current.version(), actions));
   }
 }

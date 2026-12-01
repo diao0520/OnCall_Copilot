@@ -44,6 +44,8 @@ class DiagnosisFlowTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired ObjectMapper mapper;
   @Autowired DiagnosisWorker worker;
+  @Autowired DiagnosisService service;
+  @Autowired io.micrometer.core.instrument.MeterRegistry meters;
   @Autowired KnowledgeWorker knowledgeWorker;
   @MockitoBean DiagnosisModelGateway gateway;
   String incident;
@@ -225,6 +227,8 @@ class DiagnosisFlowTest {
     var result = request("/api/v1/diagnoses/" + id, null, null, 200);
     assertThat(result.path("status").asText()).isEqualTo("PARTIAL");
     assertThat(result.path("report").path("possibleCauses").size()).isZero();
+    assertThat(result.path("report").path("confirmedFacts")).isEmpty();
+    assertThat(result.path("report").path("missingEvidence")).isNotEmpty();
     assertThat(result.path("report").has("toolInputEvidenceIds")).isFalse();
     verify(gateway, never()).generate(any(), anyList());
   }
@@ -262,6 +266,48 @@ class DiagnosisFlowTest {
     assertThat(result.path("report").isNull()).isTrue();
     assertThat(result.path("evidence").size()).isZero();
     assertThat(result.toString()).doesNotContain("sensitive evidence summary");
+    long cursor =
+        jdbc.queryForObject(
+            "SELECT MAX(sequence_id) FROM diagnosis_event WHERE session_id=? AND status='GENERATING'",
+            Long.class,
+            id);
+    var replay =
+        mvc.perform(
+                get("/api/v1/diagnoses/" + id + "/events")
+                    .header("Last-Event-ID", Long.toString(cursor))
+                    .with(httpBasic("admin", "test-admin-password")))
+            .andReturn();
+    replay.getAsyncResult(4000);
+    assertThat(replay.getResponse().getContentAsString())
+        .contains("event:terminal", "PARTIAL")
+        .doesNotContain("COMPLETED", "sensitive evidence summary");
+    verify(gateway, times(1)).generate(any(), anyList());
+  }
+
+  @Test
+  void replayRetentionKeepsActiveEventsAndTerminalReports() throws Exception {
+    String expired = start();
+    worker.dispatch();
+    var old = Timestamp.from(Instant.now().minusSeconds(86_400));
+    jdbc.update("UPDATE diagnosis_session SET completed_at=? WHERE id=?", old, expired);
+    jdbc.update("UPDATE diagnosis_event SET occurred_at=? WHERE session_id=?", old, expired);
+    String active =
+        request(
+                "/api/v1/incidents/" + incident + "/diagnoses",
+                "second-retention-window",
+                Map.of("expectedVersion", 0),
+                202)
+            .path("sessionId")
+            .asText();
+    assertThat(active).isNotEqualTo(expired);
+    jdbc.update("UPDATE diagnosis_event SET occurred_at=? WHERE session_id=?", old, active);
+
+    service.expireReplayBefore(Instant.now().minusSeconds(3600));
+
+    assertThat(service.eventPage(expired, 0)).isEmpty();
+    assertThat(service.eventPage(active, 0)).isNotEmpty();
+    assertThat(request("/api/v1/diagnoses/" + expired, null, null, 200).path("status").asText())
+        .isEqualTo("PARTIAL");
   }
 
   @Test
@@ -271,19 +317,64 @@ class DiagnosisFlowTest {
     long last =
         jdbc.queryForObject(
             "SELECT MAX(sequence_id) FROM diagnosis_event WHERE session_id=?", Long.class, id);
-    var response =
+    var stream =
         mvc.perform(
                 get("/api/v1/diagnoses/" + id + "/events")
                     .param("after", Long.toString(last))
                     .with(httpBasic("admin", "test-admin-password")))
-            .andReturn()
-            .getResponse();
+            .andReturn();
+    stream.getAsyncResult(4000);
+    var response = stream.getResponse();
     assertThat(response.getStatus()).isEqualTo(200);
     assertThat(response.getContentType()).startsWith("text/event-stream");
     assertThat(response.getContentAsString())
         .contains("heartbeat")
         .doesNotContain("event: progress");
     verify(gateway, never()).generate(any(), anyList());
+  }
+
+  @Test
+  void openSseReceivesNewToolAndTerminalEventsAndReplaysAfterDisconnect() throws Exception {
+    String id = start();
+    var firstEvent = meters.timer("oncall.diagnosis.first_event.latency");
+    long before = firstEvent.count();
+    String path = "/api/v1/diagnoses/" + id + "/events";
+    var stream = mvc.perform(get(path).with(httpBasic("admin", "test-admin-password"))).andReturn();
+    assertThat(stream.getRequest().isAsyncStarted()).isTrue();
+
+    jdbc.update(
+        "INSERT INTO diagnosis_event(session_id,status,stage,occurred_at) VALUES(?,'QUEUED','TOOL_QUERY_METRICS_STARTED',CURRENT_TIMESTAMP)",
+        id);
+    long toolSequence =
+        jdbc.queryForObject(
+            "SELECT MAX(sequence_id) FROM diagnosis_event WHERE session_id=?", Long.class, id);
+    long deadline = System.nanoTime() + java.time.Duration.ofSeconds(4).toNanos();
+    var response = stream.getResponse();
+    while (!response.getContentAsString().contains("TOOL_QUERY_METRICS_STARTED")
+        && System.nanoTime() < deadline) Thread.sleep(20);
+    assertThat(response.getContentAsString())
+        .contains("heartbeat", "event:tool", "TOOL_QUERY_METRICS_STARTED")
+        .doesNotContain("event:terminal");
+    assertThat(stream.getRequest().isAsyncStarted()).isTrue();
+
+    mvc.perform(
+        post("/api/v1/diagnoses/" + id + "/cancel")
+            .with(httpBasic("admin", "test-admin-password"))
+            .header("X-OnCall-Client", "web"));
+    stream.getAsyncResult(4000);
+    assertThat(response.getContentAsString()).contains("event:terminal", "CANCELLED");
+
+    var replay =
+        mvc.perform(
+                get(path)
+                    .header("Last-Event-ID", Long.toString(toolSequence))
+                    .with(httpBasic("admin", "test-admin-password")))
+            .andReturn();
+    replay.getAsyncResult(4000);
+    assertThat(replay.getResponse().getContentAsString())
+        .contains("event:terminal", "CANCELLED")
+        .doesNotContain("TOOL_QUERY_METRICS_STARTED");
+    assertThat(firstEvent.count()).isEqualTo(before + 1);
   }
 
   @Test
@@ -460,13 +551,15 @@ class DiagnosisFlowTest {
   @Test
   void eventReplayReturnsProgressAndRejectsInvalidCursor() throws Exception {
     String id = start();
-    var response =
+    worker.dispatch();
+    var stream =
         mvc.perform(
                 get("/api/v1/diagnoses/" + id + "/events")
                     .with(httpBasic("admin", "test-admin-password")))
-            .andReturn()
-            .getResponse();
-    assertThat(response.getContentAsString()).contains("event: progress").contains("QUEUED");
+            .andReturn();
+    stream.getAsyncResult(4000);
+    var response = stream.getResponse();
+    assertThat(response.getContentAsString()).contains("event:progress").contains("QUEUED");
     response =
         mvc.perform(
                 get("/api/v1/diagnoses/" + id + "/events")
