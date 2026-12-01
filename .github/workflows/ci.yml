@@ -94,10 +94,10 @@ jobs:
 
       - name: 运行端到端测试
         # playwright.config.ts 默认 channel 为 msedge（适配本地 Windows 开发），
-        # Linux runner 上没有 Edge，改用 CI 环境变量切到 Chromium。
+        # Linux runner 上没有 Edge/Chrome，用 default 切到 Playwright 自带的 Chromium。
         env:
           CI: '1'
-          PLAYWRIGHT_CHANNEL: chromium
+          PLAYWRIGHT_CHANNEL: default
         run: npx playwright test
 
       - name: 上传失败追踪
