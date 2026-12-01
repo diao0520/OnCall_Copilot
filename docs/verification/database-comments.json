@@ -1,9 +1,0 @@
-{
-  "tables": 16,
-  "columns": 103,
-  "missingTableComments": 0,
-  "missingColumnComments": 0,
-  "unchangedNonCommentSchema": true,
-  "unchangedBusinessRowCounts": true,
-  "flywayV6AndV7Success": true
-}
