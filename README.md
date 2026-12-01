@@ -1,6 +1,6 @@
 # OnCall Copilot
 
-面向Java微服务的运维告警助手，需求依据为根目录PRD V2.0。当前完成基础告警可靠链路：**Generic / SkyWalking → MySQL + Outbox → RocketMQ → Incident → 通知任务**。已补充Markdown知识库第一切片；Embedding/Milvus适配与索引/混合检索代码已完成，本地Ollama/Milvus已部署并通过真实链路验收，Incident只读AI诊断/SSE已通过真实本机验收，业务监控联调、多轮Graph与工单闭环属于后续阶段。
+面向Java微服务的运维告警助手，业务规格见根目录PRD V2.0。当前部署为Maven common模块与单Spring Boot应用，已形成告警接入、Incident、知识检索、受控诊断、人工审批/工单、恢复验证及复盘回灌的本地业务切片，尚未完成完整MVP验收。**当前完成度以[PRD 完成度量化评估](docs/PRD-COMPLETION-REPORT.md)为准**（`docs/REQUIREMENTS-AUDIT.md` 是 2026-11-13 的历史口径，多项判定已被源码复核推翻）。全部文档入口见[文档索引](docs/README.md)。
 
 后端Java21 / Spring Boot3.5.16，前端Vue3 / TypeScript / Vite，Node通过nvm使用根目录.nvmrc版本22.23.2；终端优先PowerShell7。本机使用phpStudy Pro MySQL8.0.12，应用使用oncall专用库和账号，凭据在被忽略的.env中，管理员密码不保存。
 
@@ -11,7 +11,7 @@
 - RocketMQ5.5.1真实发布/消费，Outbox短事务租约认领、事务外发送、稳定eventId和同消费组幂等。
 - 发布重试/死信、消费毒消息隔离、管理员原因审计重放；消费事务与MySQL会话锁等待时限。
 - Incident同事务生成去重通知任务；企业微信官方HTTPS通道、跨实例频控、重试、DLQ及送达不确定停发。
-- 中文事件工作台：内存Basic认证、权限作用域、筛选分页、详情、关联告警、认领/调查/缓解。
+- 中文事件工作台：内存Bearer会话认证、权限作用域、筛选分页、详情、关联告警、认领/调查/缓解。
 - MySQL迁移治理：InnoDB、外键、会话UTC，保持phpStudy全局默认配置不变。
 
 **本机企业微信自动通知已获授权开启。** 真实群收件与自动链路已验证；10条历史测试通知保留为SUPPRESSED，没有补发。SkyWalking协议和签名代理已实现，真实OAP对接尚需运行对应监控环境。
@@ -73,6 +73,17 @@ node scripts/mq-reliability.mjs
 
 专项环境使用独立oncall_mq_validation账号/库、Topic和消费组；配置在.env.mq-validation。测试数据采用随机服务标识，不截断业务表。实际结果、覆盖率与限制见[验证记录](docs/VERIFICATION.md)，启动/消息可靠性细节见[消息文档](docs/MESSAGING.md)。
 
+日常回归用低噪声入口（日志落盘，控制台只回显统计与失败根因）：
+
+~~~powershell
+./scripts/test-quick.ps1                     # 全量后端
+./scripts/test-quick.ps1 -Changed            # 只跑 git 改动影响到的测试类
+./scripts/test-quick.ps1 -Test DiagnosisFlowTest,MarkdownChunkerTest
+./scripts/test-quick.ps1 -Suite all -Plan    # 只看将要执行的命令
+~~~
+
+每次运行写入`.local/test-quick/<时间戳>/`（backend.log、summary.txt），默认保留最近20轮。构建目录固定`.build-quick`，与正在运行的后端target隔离。前端`npm run test`与e2e需在终端直接运行：应用内执行环境禁止子进程捕获管道时会报`spawn EPERM`。Mockito内联mock依赖JVM self-attach，受限环境会报`Could not initialize plugin: MockMaker`，需在完整权限终端重跑。
+
 ## 通知与SkyWalking
 
 通知默认关闭，企业微信配置和任务状态见[通知文档](docs/NOTIFICATIONS.md)。本机已抑制历史测试任务并开启正式通知，新环境仍默认关闭。
@@ -81,9 +92,11 @@ SkyWalking官方Webhook仅支持静态headers，本机代理使用独立Bearer�
 
 ## 当前边界
 
-尚未实现Gateway/Nacos、Redis、检索质量评测、实时诊断工具、审批/工单、恢复验证及复盘回灌；普通接口不能直接进入RESOLVED/CLOSED。MQ为单机开发配置，未完成生产高可用、灾备或容量验收，不能把功能测试结果写成生产性能结论。完整PRD MVP仍需后续阶段。
+Gateway、Nacos、Seata、Redis 经逐组件论证后**主动不引入**（Redis 仅在 SSE 需多实例时作为唯一例外），理由见 [ADR-0001](docs/ADR/0001-architecture-style.md)；数据访问保留 JdbcTemplate，不引入 ORM，理由见 [ADR-0002](docs/ADR/0002-data-access-technology.md)。真正的结构缺口是模块边界、状态机收敛、一致性断链与可观测空白四项，目标形态见[架构目标](docs/ARCHITECTURE-TARGET.md)，分阶段执行见[重构计划](docs/ARCHITECTURE-REFACTOR-PLAN.md)。
 
-接口见[API](docs/API.md)，设计见[架构](docs/ARCHITECTURE.md)，后续任务见[路线图](docs/ROADMAP.md)。停止本项目MQ可执行./scripts/rocketmq-local.ps1 -Action stop，不影响其他服务。
+功能层面仍未完成：知识检索质量评测的多策略对比、知识评测 API、DLQ 重放与运营指标 API、UI-02/09/10 三个页面、诊断多轮重规划、token 成本台账、Nacos 配置项。普通接口不能直接进入 RESOLVED/CLOSED。MQ 为单机开发配置，未完成生产高可用、灾备或容量验收，不能把功能测试结果写成生产性能结论。
+
+接口见[API](docs/API.md)，现状设计见[架构](docs/ARCHITECTURE.md)，后续任务见[路线图](docs/ROADMAP.md)，全部文档入口见[文档索引](docs/README.md)。停止本项目MQ可执行./scripts/rocketmq-local.ps1 -Action stop，不影响其他服务。
 
 ## 数据库注释与字段字典
 
@@ -133,3 +146,18 @@ Milvus 健康检查为 `http://127.0.0.1:19091/healthz`，REST 为 `http://127.0
 ## 只读工具与证据
 
 已接入六类工具协议及统一Evidence、固定安全采集计划、执行审计和SSE。真实本机JVM/健康/构建版本可读，Trace/日志外部源未配置时明确返回NOT_CONFIGURED。新诊断可查看“只读工具证据”和来源；细节见[只读工具说明](docs/READONLY-TOOLS.md)。本机工具已开启，企业微信正式通知保持开启，隔离验证未新增群消息。当前仍不是完整自主选工具Graph或工单闭环。
+## 业务监控接入更新（2026-11-13）
+
+新增受控 HTTP 请求速率、5xx 错误率、P99 时延，统一指标目录/单位/值域、环境标签隔离，并修复恢复规则采样间隔透传。演示服务记录真实 HTTP 计数与直方图，SELF 不代替业务监控。外部业务端点暂未提供；真实 Prometheus 验收因本地依赖缺失及下载 DNS 失败记录为 BLOCKED，未宣称生产、OAP、Loki 或自动告警接入完成。详见[接入与验证说明](docs/BUSINESS-MONITORING.md)。
+
+## P0 业务管理（2026-11-16）
+
+工作台新增业务管理入口：持久化身份/范围、告警来源与分级规则、默认 Owner 路由。Incident 支持手动升级、独立备注和追加更正；工单实际处置保留每次完整正文及证据。升级通过 V26–V31 增量迁移。使用说明与验证边界见 [P0 业务管理](docs/P0-BUSINESS-MANAGEMENT.md)。
+
+
+账号现已支持只读角色、按账号操作授权、失败锁定与管理员解锁、退出和会话撤销。来源/规则管理增加规则预览及配置审计 API；Owner 路由拒绝无处置权限的账号。完整接口和本轮验证边界见 [业务管理说明](docs/P0-BUSINESS-MANAGEMENT.md)。新增迁移为 V32、V34、V35；部署前升级数据库并重启后端及前端。
+
+
+## 多格式入库、Sparse/BM25 与 RAG 评测（2026-11-16）
+
+知识库已支持 MD/PDF/DOCX/TXT 二进制上传、异步切片、人工发布和引用溯源。新增 BM25/SPARSE 稀疏检索，HYBRID 使用 BM25 与 Dense 的 RRF 融合。固定评测含 25 篇语料、57 条问答（单证据/双证据/无证据），通过实际入库和检索计算 Recall@5、MRR@5、nDCG@5；生成质量单独标记未评测。详情见 [文件入库](docs/DOCUMENT-INGESTION.md)、[BM25](docs/SPARSE-BM25.md)、[RAG评测](docs/RAG-EVALUATION.md)。前文仅 Markdown、没有 BM25 等说明为历史实现边界，以本节为准。
