@@ -110,7 +110,7 @@ Gateway、Nacos、Seata、Redis 经逐组件论证后**主动不引入**（Redis
 
 ## 向量适配与混合检索
 
-本机已部署 Milvus v2.6.14（Docker standalone）及 Ollama，真实 MySQL + qwen3-embedding:0.6b（1024维）+ Milvus 全链路已通过索引 READY、Dense/Hybrid-RRF、草稿排除、权限与引用行号、删除补偿验收。测试资源已清理，记录见 [真实向量验收](docs/verification/vector-real-smoke.json)。本机 `.env` 已开启 `ONCALL_VECTOR_ENABLED=true`；其他环境默认仍关闭，本机企业微信已获授权开启。
+本机已部署 Milvus v2.6.14（Docker standalone）及 Ollama，真实 MySQL + qwen3-embedding:0.6b（1024维）+ Milvus 全链路已通过索引 READY、Dense/Hybrid-RRF、草稿排除、权限与引用行号、删除补偿验收。测试资源已清理，验收记录留存于本地 `docs/verification/vector-real-smoke.json`（执行产物，不入库）。本机 `.env` 已开启 `ONCALL_VECTOR_ENABLED=true`；其他环境默认仍关闭，本机企业微信已获授权开启。
 
 上传文档需完成切片、人工发布并创建向量索引；只有 READY 且模型/修订/维度/集合匹配的已发布版本参与向量召回。已存在文档不会自动补建索引。详见[连接器](docs/VECTOR-CONNECTORS.md)、[索引任务](docs/VECTOR-INDEXING.md)和[检索策略](docs/RETRIEVAL.md)。链路通过不代表语义召回质量达标，固定数据集评测仍待后续完成。
 
@@ -132,12 +132,12 @@ Milvus 健康检查为 `http://127.0.0.1:19091/healthz`，REST 为 `http://127.0
 
 在事件详情选择「AI 诊断」，核对上下文后手动开始。异步任务保存不可变快照、模型/Prompt/知识版本与结构化报告；SSE展示排队、检索、生成与终态，刷新后可查看历史。支持幂等提交、取消、新会话重试以及「有帮助/不准确/证据不足」反馈。知识不足时返回 PARTIAL，不调用模型推断根因；引用撤回或权限失效后隐藏报告。
 
-本机已完成真实 MySQL + Milvus + Ollama + 浏览器联调以及隔离离线端点失败、重复提交、知识撤回验收。仅供人工排查，不执行修复命令，本机企业微信已获授权开启。后端215项测试、前端31项单测和15项浏览器测试通过。使用与接口见[诊断说明](docs/DIAGNOSIS.md)，证据见[真实验收](docs/verification/diagnosis-real-smoke.json)。
+本机已完成真实 MySQL + Milvus + Ollama + 浏览器联调以及隔离离线端点失败、重复提交、知识撤回验收。仅供人工排查，不执行修复命令，本机企业微信已获授权开启。后端215项测试、前端31项单测和15项浏览器测试通过。使用与接口见[诊断说明](docs/DIAGNOSIS.md)，真实验收记录留存于本地 `docs/verification/diagnosis-real-smoke.json`（执行产物，不入库）。
 ## 诊断评测
 
-固定8案题库和自动评测脚本已完成首轮本地模型基线，硬检查8/8通过；概念覆盖为规则启发式，诊断语义质量仍需人工复核。运行 `node scripts/diagnosis-eval.mjs`，详见[评测说明](docs/DIAGNOSIS-EVALUATION.md)与[结果报告](docs/evals/results/diagnosis-eval-latest.md)。
-三轮重复评测与基线比较已完成：24次案例检查23次通过，保留1次结构化报告拒绝，未宣称全部稳定。运行 `node scripts/diagnosis-eval-repeat.mjs --trials 3`；详见[三轮分析](docs/evals/results/diagnosis-repeat-analysis.md)和[使用说明](docs/DIAGNOSIS-REPEAT-EVALUATION.md)。
-结构化诊断已升级Prompt v2，细分12类安全失败码并限定真实引用；新三轮24/24硬检查通过，旧失败完整保留。详见[校验说明](docs/DIAGNOSIS-REPORT-VALIDATION.md)和[新版结果](docs/evals/reliability-v2/analysis.md)。本轮239项后端、33项前端单测及15项浏览器测试通过，本机企业微信已获授权开启。
+固定8案题库和自动评测脚本已完成首轮本地模型基线，硬检查8/8通过；概念覆盖为规则启发式，诊断语义质量仍需人工复核。运行 `node scripts/diagnosis-eval.mjs`，详见[评测说明](docs/DIAGNOSIS-EVALUATION.md)与本地留存的结果报告 `docs/evals/results/diagnosis-eval-latest.md`。
+三轮重复评测与基线比较已完成：24次案例检查23次通过，保留1次结构化报告拒绝，未宣称全部稳定。运行 `node scripts/diagnosis-eval-repeat.mjs --trials 3`；详见[使用说明](docs/DIAGNOSIS-REPEAT-EVALUATION.md)，三轮分析留存于本地 `docs/evals/results/diagnosis-repeat-analysis.md`。
+结构化诊断已升级Prompt v2，细分12类安全失败码并限定真实引用；新三轮24/24硬检查通过，旧失败完整保留。详见[校验说明](docs/DIAGNOSIS-REPORT-VALIDATION.md)，新版结果留存于本地 `docs/evals/reliability-v2/analysis.md`。本轮239项后端、33项前端单测及15项浏览器测试通过，本机企业微信已获授权开启。
 ## 正式通知运行状态
 
 本机后端与RocketMQ已启动，后端地址 `http://127.0.0.1:8080`。新Incident自动触发企业微信；历史10条测试通知保留为SUPPRESSED且不能重试。查看/停止/启动项目后端使用 `scripts/backend-local.ps1 -Action status|stop|start`；构建前先停止本项目后端以释放应用包。切换证据与使用说明见[通知文档](docs/NOTIFICATIONS.md)。

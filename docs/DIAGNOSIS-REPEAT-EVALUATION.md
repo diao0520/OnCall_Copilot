@@ -7,7 +7,7 @@ node --test scripts/diagnosis-eval-comparison.test.mjs scripts/diagnosis-eval-re
 node scripts/diagnosis-eval-repeat.mjs --trials 3
 ~~~
 
-报告为 `docs/evals/results/diagnosis-repeat-latest.json` 和同名Markdown；每轮原始结果、反馈待复核表和检查点保存在 `docs/evals/results/diagnosis-repeats/<batchId>/trial-N/`。每轮仍会清理临时应用、计数代理、评测文档与Milvus集合，保留隔离H2审计记录。进程不并行压测本地CPU模型；允许2到5轮，默认3轮。
+报告写入本地 `docs/evals/results/`（执行产物，不入库）；每轮原始结果、反馈待复核表和检查点保存在 `docs/evals/results/diagnosis-repeats/<batchId>/trial-N/`。每轮仍会清理临时应用、计数代理、评测文档与Milvus集合，保留隔离H2审计记录。进程不并行压测本地CPU模型；允许2到5轮，默认3轮。
 
 ## 严格可比条件
 
@@ -29,7 +29,7 @@ node scripts/diagnosis-eval-repeat.mjs --trials 3
 ## 独立比较两个报告
 
 ~~~powershell
-node scripts/diagnosis-eval-compare.mjs 基线报告.json 候选报告.json --output docs/evals/results/comparison.json
+node scripts/diagnosis-eval-compare.mjs 基线报告.json 候选报告.json --output docs/evals/results/comparison.json   # 输出到本地忽略目录
 ~~~
 
 命令要求项目内路径且禁止覆盖输入。可比时记录硬检查退步/改善、概念覆盖下降、文本变化和耗时差异；不可比时回归结论为null。退出码0代表可比且无硬检查退步，2代表硬检查退步，3代表不可比；文件/参数错误为非零。

@@ -50,7 +50,7 @@ SSE 保持连接并发送持久化进度、工具和终态事件，分别使用 
 
 沿用 `ONCALL_LLM_ENABLED/PROVIDER` 和对应 LOCAL/EXTERNAL 模型配置。本机选择 LOCAL；外部API未实际调用。可用 `ONCALL_DIAGNOSIS_WORKER_ENABLED=false` 暂停队列执行，`ONCALL_DIAGNOSIS_WORKER_DELAY_MS` 调整轮询间隔（默认1000）。暂停不会取消既有会话。
 
-后台测试覆盖状态机、幂等、限额、快照、失败、取消、权限和撤回；前端覆盖认证SSE分段/去重/恢复、历史、重试、反馈和安全文本展示。真实验收脚本为 `node scripts/diagnosis-real-smoke.mjs`，使用独立端口、随机知识/集合和真实本地服务，另用不可用本地端点验证离线错误，不停止用户Ollama。只有成功并清理资源后才产生 `docs/verification/diagnosis-real-smoke.json`。该记录用于工程链路验收，不代表诊断准确率评测或生产容量验收。
+后台测试覆盖状态机、幂等、限额、快照、失败、取消、权限和撤回；前端覆盖认证SSE分段/去重/恢复、历史、重试、反馈和安全文本展示。真实验收脚本为 `node scripts/diagnosis-real-smoke.mjs`，使用独立端口、随机知识/集合和真实本地服务，另用不可用本地端点验证离线错误，不停止用户Ollama。只有成功并清理资源后才在本地产生 `docs/verification/diagnosis-real-smoke.json`（执行产物，不入库）。该记录用于工程链路验收，不代表诊断准确率评测或生产容量验收。
 
 当前不包含实时监控工具、自动修复、工单流转、人工审批、真实根因确认或恢复验证。下一阶段再以独立授权和证据协议接入。
 ## 结构化输出可靠性（Prompt v2）

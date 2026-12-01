@@ -39,8 +39,7 @@ ONCALL_LLM_PROVIDER=LOCAL/EXTERNAL，LOCAL端点和模型使用ONCALL_LOCAL_LLM_
 Windows已安装WSL3.0.3，启用VirtualMachinePlatform和Linux子系统组件，其中组件返回RestartNeeded=true。不会自动重启。应先保存工作并手动重启，之后完成Docker Desktop WSL2 Linux引擎启动。Docker首次条款提示保留给用户阅读确认，不以--accept-license代替用户同意。
 
 ~~~powershell
-./scripts/install-docker-desktop.ps1
-# 启动Docker Desktop并确认WSL2 Linux引擎健康后：
+# 手动安装并启动 Docker Desktop，确认 WSL2 Linux 引擎健康后：
 ./scripts/milvus-local.ps1 -Action prepare
 ./scripts/milvus-local.ps1 -Action start
 ./scripts/milvus-local.ps1 -Action status
@@ -56,7 +55,7 @@ WSL/容器尚未能运行时，Milvus不能宣称已部署。重启后应先实�
 
 ## 本机已执行结果（2026-10-30）
 
-Ollama0.40.13已在本机运行；qwen3-embedding:0.6b（约639MB）与qwen3:1.7b（约1.36GB）已从官方仓库下载完成并校验。真实中文Embedding1024维响应通过；LLM在512输出预算下返回有效中文，未输出或保存reasoning字段。本次测试Embedding约1596ms、LLM约8013ms，含加载和本机条件，仅是功能样本。报告位于docs/verification/local-model-runtime.json。当前AMD驱动不支持所需GPU推理能力，实际日志为CPU；未修改驱动或BIOS。
+Ollama0.40.13已在本机运行；qwen3-embedding:0.6b（约639MB）与qwen3:1.7b（约1.36GB）已从官方仓库下载完成并校验。真实中文Embedding1024维响应通过；LLM在512输出预算下返回有效中文，未输出或保存reasoning字段。本次测试Embedding约1596ms、LLM约8013ms，含加载和本机条件，仅是功能样本。报告留存于本地 docs/verification/local-model-runtime.json（执行产物，不入库）。当前AMD驱动不支持所需GPU推理能力，实际日志为CPU；未修改驱动或BIOS。
 
 Docker Desktop已从官方包安装且签名有效，CLI29.9.2、Compose5.6.1；WSL3.0.3和系统组件已安装，Linux子系统启用返回RestartNeeded=true。尚未重启，因此没有运行或验收Milvus。官方v2.6.14Standalone配置和卷路径/本机端口隔离均已准备。请先保存工作并手动重启，再打开Docker Desktop完成首次许可确认和Linux引擎启动，随后执行milvus-local.ps1 -Action start。
 
@@ -75,7 +74,7 @@ Docker Desktop 启动日志报告 `HCS_E_HYPERV_NOT_INSTALLED`。管理员检查
 
 新增 `scripts/prepare-minio-local.ps1`：从 MinIO 官方 GitHub 同版本 release 获取 linux-amd64 二进制与官方 SHA256 文件，校验后使用已下载 Milvus 镜像的不可变 digest 作为基础，复制二进制生成 `oncall-minio:20241218-official-binary`，复用已有系统库和 curl。构建禁用网络，构建上下文仅允许该二进制和 Dockerfile；镜像清空入口，继续使用官方 Compose 的 `minio server ...` 命令。固定二进制 SHA256 为 `88182336ab5793488f2caad54846056b330f0dcb5c488b60d52434beeebae3ca`。没有引入第三方镜像仓库。启动脚本将自动完成该步骤。
 
-新增 `scripts/vector-real-smoke.mjs`，用于真实 MySQL + 本地 Ollama 1024 维 + Milvus 集成验收；使用随机独立文档、集合和临时应用端口，验收结束清理，仅成功且清理完成后记录结果。该验证不代表模型检索质量评测，也不调用外部 API 或企业微信。当前验收结果以 `docs/verification/vector-real-smoke.json` 是否存在且为本次成功记录为准。
+新增 `scripts/vector-real-smoke.mjs`，用于真实 MySQL + 本地 Ollama 1024 维 + Milvus 集成验收；使用随机独立文档、集合和临时应用端口，验收结束清理，仅成功且清理完成后记录结果。该验证不代表模型检索质量评测，也不调用外部 API 或企业微信。当前验收结果以本地 `docs/verification/vector-real-smoke.json`（执行产物，不入库）是否存在且为本次成功记录为准。
 ## 2026-10-31 本地 Milvus 真实验收完成
 
 第二次重启后 HypervisorPresent=true，Docker Linux 引擎已就绪。Milvus v2.6.14、etcd v3.5.25、官方同版本 MinIO 二进制构建的本地镜像均 healthy；Milvus healthz 返回 OK。官方 OCI 镜像层已按官方摘要核验。本机 Ollama 两模型再次实测通过，Embedding 1024维、LLM 中文回答正常。

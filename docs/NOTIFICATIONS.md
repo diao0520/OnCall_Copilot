@@ -28,7 +28,7 @@ NotificationFlowTest覆盖业务事务、重复创建、发送后不重发、HTT
 
 用户已提供机器人地址并授权测试。地址仅保存到本机被Git忽略的.env，不回显到文档或报告。独立WeComProbe通过可执行包PropertiesLauncher启动，复用实际WeComSender，但不启动Spring、数据库和NotificationWorker；单次发送且不重试。
 
-本次实际发送1条带测试编号的中文文本，官方接口返回HTTP200、errcode=0；记录为SENT/OK。最终是否在目标群可见仍需用户查看。回执见 `docs/verification/wecom-probe.json`，不包含机器人地址或key。正式通知保持false，历史PENDING任务前后均10条，未被本次工具消费。
+本次实际发送1条带测试编号的中文文本，官方接口返回HTTP200、errcode=0；记录为SENT/OK。最终是否在目标群可见仍需用户查看。回执留存于本地 `docs/verification/wecom-probe.json`（执行产物，不入库），不包含机器人地址或key。正式通知保持false，历史PENDING任务前后均10条，未被本次工具消费。
 
 ~~~powershell
 # 只检查配置，不发送
@@ -46,7 +46,7 @@ NotificationFlowTest覆盖业务事务、重复创建、发送后不重发、HTT
 
 已逐条核实10条历史PENDING均为dev联调/烟测数据且attempts=0。在channel gate锁及逐任务锁保护的同一事务中，将这10条标为SUPPRESSED、保留原文/事件/时间/未发送次数，记录HISTORICAL_TEST_SUPPRESSED并写入10条NOTIFICATION_SUPPRESS审计；未删除，也未发送。未知记录或在途任务会使切换停止，事务失败不部分提交。V14仅同步状态及审计动作注释，不改历史迁移。
 
-启用后投递1条「企业微信自动告警通知启用验证」：签名Webhook → MySQL/Outbox → 真实RocketMQ → Incident → 通知任务 → 真实企业微信，状态SENT且attempts=1；旧10条仍SUPPRESSED、attempts=0。结果见 `docs/verification/wecom-activation.json`。
+启用后投递1条「企业微信自动告警通知启用验证」：签名Webhook → MySQL/Outbox → 真实RocketMQ → Incident → 通知任务 → 真实企业微信，状态SENT且attempts=1；旧10条仍SUPPRESSED、attempts=0。结果留存于本地 `docs/verification/wecom-activation.json`（执行产物，不入库）。
 
 ~~~powershell
 # 查看本项目后台进程
