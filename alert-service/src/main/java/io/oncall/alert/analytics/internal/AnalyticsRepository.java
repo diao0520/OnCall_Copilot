@@ -1,16 +1,30 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.analytics.internal;
 
+import io.oncall.alert.security.ScopeAccess;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.oncall.alert.ScopeAccess;
 import io.oncall.alert.analytics.api.CostLedger;
+import io.oncall.alert.incident.IncidentStatus;
 import io.oncall.alert.platform.SqlDialect;
 import io.oncall.common.BusinessException;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -176,140 +190,128 @@ public class AnalyticsRepository implements CostLedger {
         || (environment != null && !ENVIRONMENTS.contains(environment))) {
       throw new BusinessException(400, "INVALID_OPERATIONS_FILTER", "请检查服务、环境和统计时间范围");
     }
-    StringBuilder sql =
+    var sql =
         new StringBuilder(
             """
         SELECT service, environment, COUNT(*) AS total,
-          SUM(CASE WHEN status IN ('RESOLVED','CLOSED') THEN 0 ELSE 1 END) AS active_count,
-          SUM(CASE WHEN status='CLOSED' THEN 1 ELSE 0 END) AS closed_count,
-          COUNT(CASE WHEN status NOT IN ('RESOLVED','CLOSED') AND severity='SEV1' THEN 1 END) AS active_sev1,
-          COUNT(CASE WHEN status NOT IN ('RESOLVED','CLOSED') AND severity='SEV2' THEN 1 END) AS active_sev2,
-          COUNT(CASE WHEN status NOT IN ('RESOLVED','CLOSED') AND acknowledged_at IS NULL THEN 1 END) AS unacknowledged,
-          MIN(CASE WHEN status NOT IN ('RESOLVED','CLOSED') AND acknowledged_at IS NULL THEN first_occurred_at END) AS oldest_unacknowledged,
-          COUNT(CASE WHEN acknowledged_at>=first_occurred_at AND acknowledged_at<? THEN 1 END) AS ack_count,
-          AVG(CASE WHEN acknowledged_at>=first_occurred_at AND acknowledged_at<?
+          SUM(CASE WHEN status IN (:inactiveStates) THEN 0 ELSE 1 END) AS active_count,
+          SUM(CASE WHEN status=:closed THEN 1 ELSE 0 END) AS closed_count,
+          COUNT(CASE WHEN status NOT IN (:inactiveStates) AND severity='SEV1' THEN 1 END) AS active_sev1,
+          COUNT(CASE WHEN status NOT IN (:inactiveStates) AND severity='SEV2' THEN 1 END) AS active_sev2,
+          COUNT(CASE WHEN status NOT IN (:inactiveStates) AND (acknowledged_at IS NULL OR status=:open) THEN 1 END) AS unacknowledged,
+          MIN(CASE WHEN status NOT IN (:inactiveStates) AND (acknowledged_at IS NULL OR status=:open) THEN first_occurred_at END) AS oldest_unacknowledged,
+          COUNT(CASE WHEN acknowledged_at>=first_occurred_at AND acknowledged_at<:end THEN 1 END) AS ack_count,
+          AVG(CASE WHEN acknowledged_at>=first_occurred_at AND acknowledged_at<:end
             THEN %s END)/1000000.0 AS mtta,
-          COUNT(CASE WHEN resolved_at>=first_occurred_at AND resolved_at<? THEN 1 END) AS recovery_count,
-          AVG(CASE WHEN resolved_at>=first_occurred_at AND resolved_at<?
+          COUNT(CASE WHEN resolved_at>=first_occurred_at AND resolved_at<:end THEN 1 END) AS recovery_count,
+          AVG(CASE WHEN resolved_at>=first_occurred_at AND resolved_at<:end
             THEN %s END)/1000000.0 AS mttr
-        FROM incident WHERE first_occurred_at>=? AND first_occurred_at<?
+        FROM incident WHERE first_occurred_at>=:start AND first_occurred_at<:end
         """
                 .formatted(
                     SqlDialect.elapsedMicros("first_occurred_at", "acknowledged_at"),
                     SqlDialect.elapsedMicros("first_occurred_at", "resolved_at")));
-    Timestamp stop = Timestamp.from(end);
-    List<Object> params =
-        new ArrayList<>(List.of(stop, stop, stop, stop, Timestamp.from(start), stop));
+    var params =
+        new MapSqlParameterSource("start", Timestamp.from(start))
+            .addValue("end", Timestamp.from(end))
+            .addValue("open", IncidentStatus.OPEN.name())
+            .addValue("closed", IncidentStatus.CLOSED.name())
+            .addValue(
+                "inactiveStates",
+                List.of(IncidentStatus.RESOLVED.name(), IncidentStatus.CLOSED.name()));
     if (!scope.admin(auth)) {
-      if (!restrict(sql, params, "service", scope.services(auth))
-          || !restrict(sql, params, "environment", scope.environments(auth))) {
+      Set<String> services = scope.services(auth);
+      Set<String> environments = scope.environments(auth);
+      if (services.isEmpty() || environments.isEmpty()) {
         return new Operations(start, end, List.of());
       }
+      sql.append(" AND service IN (:services) AND environment IN (:environments)");
+      params.addValue("services", services).addValue("environments", environments);
     }
-    if (service != null) restrict(sql, params, "service", Set.of(service));
-    if (environment != null) restrict(sql, params, "environment", Set.of(environment));
+    if (service != null) {
+      sql.append(" AND service=:service");
+      params.addValue("service", service);
+    }
+    if (environment != null) {
+      sql.append(" AND environment=:environment");
+      params.addValue("environment", environment);
+    }
     sql.append(" GROUP BY service,environment ORDER BY service,environment");
     var groups =
-        jdbc.getJdbcOperations()
-            .query(
-                sql.toString(),
-                (r, n) -> {
-                  Timestamp oldest = r.getTimestamp("oldest_unacknowledged");
-                  return new ServiceStats(
-                      r.getString("service"),
-                      r.getString("environment"),
-                      r.getLong("total"),
-                      r.getLong("active_count"),
-                      r.getLong("closed_count"),
-                      r.getLong("active_sev1"),
-                      r.getLong("active_sev2"),
-                      r.getLong("unacknowledged"),
-                      oldest == null ? null : oldest.toInstant(),
-                      r.getLong("ack_count"),
-                      r.getObject("mtta", Double.class),
-                      r.getLong("recovery_count"),
-                      r.getObject("mttr", Double.class));
-                },
-                params.toArray());
+        jdbc.query(
+            sql.toString(),
+            params,
+            (r, n) -> {
+              Timestamp oldest = r.getTimestamp("oldest_unacknowledged");
+              return new ServiceStats(
+                  r.getString("service"),
+                  r.getString("environment"),
+                  r.getLong("total"),
+                  r.getLong("active_count"),
+                  r.getLong("closed_count"),
+                  r.getLong("active_sev1"),
+                  r.getLong("active_sev2"),
+                  r.getLong("unacknowledged"),
+                  oldest == null ? null : oldest.toInstant(),
+                  r.getLong("ack_count"),
+                  r.getObject("mtta", Double.class),
+                  r.getLong("recovery_count"),
+                  r.getObject("mttr", Double.class));
+            });
     return new Operations(start, end, groups);
   }
 
   public TracePage trace(String id, int page) {
     if (page < 1 || page > 10000) throw new BusinessException(400, "INVALID_TRACE_PAGE", "追踪页码无效");
     var rows =
-        jdbc.getJdbcOperations()
-            .query(
-                """
+        jdbc.query(
+            """
         SELECT kind,entry_id,parent_id,entry_status,event_at FROM (
           SELECT 'DELIVERY' kind,d.id entry_id,d.event_id parent_id,d.source_code entry_status,d.received_at event_at
-            FROM alert_delivery d JOIN incident_alert_rel r ON r.event_id=d.event_id WHERE r.incident_id=?
+            FROM alert_delivery d JOIN incident_alert_rel r ON r.event_id=d.event_id WHERE r.incident_id=:incidentId
           UNION ALL
           SELECT 'REQUEST',d.request_id,d.id,d.source_code,d.received_at
-            FROM alert_delivery d JOIN incident_alert_rel r ON r.event_id=d.event_id WHERE r.incident_id=?
+            FROM alert_delivery d JOIN incident_alert_rel r ON r.event_id=d.event_id WHERE r.incident_id=:incidentId
           UNION ALL
           SELECT 'ALERT',a.id,r.incident_id,a.status,a.occurred_at
-            FROM alert_event a JOIN incident_alert_rel r ON r.event_id=a.id WHERE r.incident_id=?
+            FROM alert_event a JOIN incident_alert_rel r ON r.event_id=a.id WHERE r.incident_id=:incidentId
           UNION ALL
           SELECT 'ALERT_OUTBOX',o.event_id,o.alert_event_id,o.status,o.created_at
-            FROM outbox_event o JOIN incident_alert_rel r ON r.event_id=o.alert_event_id WHERE r.incident_id=?
+            FROM outbox_event o JOIN incident_alert_rel r ON r.event_id=o.alert_event_id WHERE r.incident_id=:incidentId
           UNION ALL
-          SELECT 'DIAGNOSIS',id,incident_id,status,created_at FROM diagnosis_session WHERE incident_id=?
+          SELECT 'DIAGNOSIS',id,incident_id,status,created_at FROM diagnosis_session WHERE incident_id=:incidentId
           UNION ALL
-          SELECT 'APPROVAL',id,incident_id,status,created_at FROM approval_request WHERE incident_id=?
+          SELECT 'APPROVAL',id,incident_id,status,created_at FROM approval_request WHERE incident_id=:incidentId
           UNION ALL
-          SELECT 'WORK_ORDER',id,approval_id,status,created_at FROM work_order WHERE incident_id=?
+          SELECT 'WORK_ORDER',id,approval_id,status,created_at FROM work_order WHERE incident_id=:incidentId
           UNION ALL
-          SELECT 'RECOVERY_CHECK',id,work_order_id,result,created_at FROM recovery_check WHERE incident_id=?
+          SELECT 'RECOVERY_CHECK',id,work_order_id,result,created_at FROM recovery_check WHERE incident_id=:incidentId
           UNION ALL
-          SELECT 'RECOVERY_OVERRIDE',id,work_order_id,status,created_at FROM recovery_override WHERE incident_id=?
+          SELECT 'RECOVERY_OVERRIDE',id,work_order_id,status,created_at FROM recovery_override WHERE incident_id=:incidentId
           UNION ALL
-          SELECT 'POSTMORTEM',id,incident_id,status,created_at FROM postmortem WHERE incident_id=?
+          SELECT 'POSTMORTEM',id,incident_id,status,created_at FROM postmortem WHERE incident_id=:incidentId
           UNION ALL
           SELECT 'POSTMORTEM_REVISION',r.id,r.postmortem_id,r.status,r.created_at
-            FROM postmortem_revision r JOIN postmortem p ON p.id=r.postmortem_id WHERE p.incident_id=?
+            FROM postmortem_revision r JOIN postmortem p ON p.id=r.postmortem_id WHERE p.incident_id=:incidentId
           UNION ALL
           SELECT 'KNOWLEDGE_BACKFILL',r.kb_version_id,r.id,r.index_status,r.created_at
             FROM postmortem_revision r JOIN postmortem p ON p.id=r.postmortem_id
-            WHERE p.incident_id=? AND r.kb_version_id IS NOT NULL
+            WHERE p.incident_id=:incidentId AND r.kb_version_id IS NOT NULL
           UNION ALL
-          SELECT 'NOTIFICATION',id,incident_id,status,created_at FROM notification_task WHERE incident_id=?
+          SELECT 'NOTIFICATION',id,incident_id,status,created_at FROM notification_task WHERE incident_id=:incidentId
         ) AS entries ORDER BY event_at DESC,kind,entry_id
         """
-                    + SqlDialect.PAGE_LIMIT_OFFSET,
-                (r, n) ->
-                    new Trace(
-                        r.getString("kind"),
-                        r.getString("entry_id"),
-                        r.getString("parent_id"),
-                        r.getString("entry_status"),
-                        r.getTimestamp("event_at").toInstant()),
-                id,
-                id,
-                id,
-                id,
-                id,
-                id,
-                id,
-                id,
-                id,
-                id,
-                id,
-                id,
-                id,
-                TRACE_SIZE + 1,
-                (page - 1) * TRACE_SIZE);
+                + SqlDialect.NAMED_PAGE_LIMIT_OFFSET,
+            new MapSqlParameterSource("incidentId", id)
+                .addValue("size", TRACE_SIZE + 1)
+                .addValue("offset", (page - 1) * TRACE_SIZE),
+            (r, n) ->
+                new Trace(
+                    r.getString("kind"),
+                    r.getString("entry_id"),
+                    r.getString("parent_id"),
+                    r.getString("entry_status"),
+                    r.getTimestamp("event_at").toInstant()));
     return new TracePage(rows.stream().limit(TRACE_SIZE).toList(), page, rows.size() > TRACE_SIZE);
-  }
-
-  private static boolean restrict(
-      StringBuilder sql, List<Object> params, String column, Set<String> values) {
-    if (values.isEmpty()) return false;
-    sql.append(" AND ")
-        .append(column)
-        .append(" IN (")
-        .append(String.join(",", Collections.nCopies(values.size(), "?")))
-        .append(")");
-    params.addAll(values);
-    return true;
   }
 }

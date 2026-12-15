@@ -1,10 +1,32 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Li
+
+censed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.tickets;
 
+import io.oncall.alert.incident.IncidentRepository;
+import io.oncall.alert.incident.IncidentView;
+import io.oncall.alert.platform.Digests;
 import static io.oncall.alert.tickets.TicketAccess.error;
 import static io.oncall.alert.tickets.TicketModels.*;
 
 import com.fasterxml.jackson.databind.*;
 import io.oncall.alert.*;
+import io.oncall.alert.diagnosis.DiagnosisApprovalGateway;
+import io.oncall.alert.diagnosis.DiagnosisGraphService;
 import io.oncall.alert.diagnosis.DiagnosisService;
 import io.oncall.alert.diagnosis.DiagnosisStatus;
 import io.oncall.alert.incident.IncidentStatus;
@@ -21,7 +43,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-public class TicketService {
+public class TicketService implements DiagnosisApprovalGateway {
+  private final DiagnosisGraphService graph;
   private final TicketPersistence persistence;
   private final IncidentRepository incidents;
   private final DiagnosisService diagnoses;
@@ -34,6 +57,7 @@ public class TicketService {
   public TicketService(
       IncidentRepository incidents,
       DiagnosisService diagnoses,
+      DiagnosisGraphService graph,
       TicketAccess access,
       ObjectMapper mapper,
       PlatformTransactionManager manager,
@@ -43,6 +67,7 @@ public class TicketService {
     this.persistence = persistence;
     this.incidents = incidents;
     this.diagnoses = diagnoses;
+    this.graph = graph;
     this.access = access;
     this.mapper = mapper;
     this.tx = new TransactionTemplate(manager);
@@ -147,12 +172,13 @@ public class TicketService {
         || IncidentStatus.CLOSED.name().equals(status);
   }
 
-  private void currentDiagnosis(ApprovalRow approval, Authentication auth) {
+  private void currentDiagnosis(ApprovalRow approval, Authentication auth, boolean deciding) {
     String session = approval.sessionId();
     if (session == null) return;
     var d = diagnoses.get(session, auth);
     if (!d.incidentId().equals(approval.incidentId())
-        || !usableDiagnosis(d.status())
+        || !(usableDiagnosis(d.status())
+            || (deciding && approval.id().equals(graph.waitingApproval(session))))
         || !d.evidenceCurrent()
         || d.report() == null) throw error(409, "EVIDENCE_REVOKED");
   }
@@ -161,9 +187,11 @@ public class TicketService {
     tx.executeWithoutResult(
         s -> {
           lock();
+          graph.lockApprovalWorkflow();
           int changed = persistence.expireApproval(id, now());
           if (changed == 1) {
             var expired = persistence.approval(id);
+            graph.resolveApproval(expired.sessionId(), id, "APPROVAL_EXPIRED");
             incidents.timeline(
                 expired.incidentId(), "APPROVAL_EXPIRED", "人工审批有效期已结束；审批ID " + id, "system");
           }
@@ -171,6 +199,14 @@ public class TicketService {
   }
 
   public Approval create(CreateApproval request, String supplied, Authentication suppliedAuth) {
+    return getApproval(createId(request, supplied, suppliedAuth, null), suppliedAuth);
+  }
+
+  private String createId(
+      CreateApproval request,
+      String supplied,
+      Authentication suppliedAuth,
+      String graphApprovalId) {
     Authentication auth = access.require(suppliedAuth, "REQUEST");
     incident(request.incidentId(), auth);
     if (request.expectedIncidentVersion() == null) throw error(400, "TICKET_PAYLOAD_INVALID");
@@ -181,44 +217,141 @@ public class TicketService {
     Payload payload =
         normalized(new Payload(request.title(), request.solutionProposal(), request.assigneeId()));
     access.assignee(payload.assigneeId());
-    String key = key("APPROVAL_CREATE", auth.getName(), supplied),
-        hash = Digests.sha256(json(request));
-    String id =
-        atomic(
-            () -> {
-              access.require(auth, "REQUEST");
-              var inc = lockIncident(request.incidentId(), auth);
-              String old = prior(key, hash);
-              if (old != null) return old;
-              if (inc.version() != request.expectedIncidentVersion())
-                throw error(409, "INCIDENT_VERSION_CONFLICT");
-              if (inactiveIncident(inc.status())) throw error(409, "APPROVAL_NOT_EXECUTABLE");
-              if (request.sessionId() != null) {
-                var d = diagnoses.get(request.sessionId(), auth);
-                if (!d.incidentId().equals(inc.incidentId())
-                    || !usableDiagnosis(d.status())
-                    || !d.evidenceCurrent()
-                    || d.report() == null) throw error(409, "EVIDENCE_REVOKED");
-              }
-              String created = UUID.randomUUID().toString(), content = json(payload);
-              Instant instant = Instant.now();
-              persistence.insertApproval(
-                  created,
-                  inc,
-                  request.sessionId(),
-                  auth.getName(),
-                  request.riskLevel(),
-                  content,
-                  instant);
+    String operation = graphApprovalId == null ? "APPROVAL_CREATE" : "GRAPH_APPROVAL_CREATE";
+    String key = key(operation, auth.getName(), supplied), hash = Digests.sha256(json(request));
+    return atomic(
+        () -> {
+          access.require(auth, "REQUEST");
+          if (request.sessionId() != null) graph.lockApprovalWorkflow();
+          var inc = lockIncident(request.incidentId(), auth);
+          String old = prior(key, hash);
+          if (old != null) return old;
+          if (inc.version() != request.expectedIncidentVersion())
+            throw error(409, "INCIDENT_VERSION_CONFLICT");
+          if (inactiveIncident(inc.status())) throw error(409, "APPROVAL_NOT_EXECUTABLE");
+          if (request.sessionId() != null) {
+            var d = diagnoses.get(request.sessionId(), auth);
+            if (!d.incidentId().equals(inc.incidentId())
+                || !(usableDiagnosis(d.status())
+                    || (graphApprovalId != null
+                        && graphApprovalId.equals(graph.waitingApproval(d.sessionId()))))
+                || !d.evidenceCurrent()
+                || d.report() == null) throw error(409, "EVIDENCE_REVOKED");
+          }
+          String created = graphApprovalId == null ? UUID.randomUUID().toString() : graphApprovalId;
+          String content = json(payload);
+          Instant instant = Instant.now();
+          persistence.insertApproval(
+              created,
+              inc,
+              request.sessionId(),
+              auth.getName(),
+              request.riskLevel(),
+              content,
+              instant);
+          incidents.timeline(
+              inc.incidentId(),
+              "APPROVAL_REQUESTED",
+              "申请创建人工处置主工单；审批ID " + created,
+              auth.getName());
+          remember(key, hash, created);
+          return created;
+        });
+  }
+
+  @Override
+  public void validateRequest(Authentication auth, String assigneeId) {
+    access.require(auth, "REQUEST");
+    access.assignee(assigneeId);
+  }
+
+  @Override
+  public void request(
+      String sessionId,
+      String token,
+      String incidentId,
+      long incidentVersion,
+      String assigneeId,
+      JsonNode report,
+      DiagnosisStatus outcome,
+      String code,
+      Authentication auth) {
+    String approvalId = UUID.randomUUID().toString();
+    String title = "诊断建议 · " + incidentId;
+    StringBuilder proposal = new StringBuilder(report.path("summary").asText());
+    String risk = "LOW";
+    for (var step : report.path("troubleshootingSteps")) {
+      proposal.append("\n- ").append(step.path("action").asText());
+      String stepRisk = step.path("riskLevel").asText("MEDIUM");
+      if ("HIGH".equals(stepRisk) || ("MEDIUM".equals(stepRisk) && "LOW".equals(risk))) {
+        risk = stepRisk;
+      }
+    }
+    int draftEnd = Math.min(proposal.length(), 4000);
+    if (draftEnd < proposal.length() && Character.isHighSurrogate(proposal.charAt(draftEnd - 1)))
+      draftEnd--;
+    String draft = proposal.substring(0, draftEnd);
+    String draftRisk = risk;
+    atomic(
+        () -> {
+          graph.lockApprovalWorkflow();
+          graph.pauseForApproval(sessionId, token, approvalId, outcome, report, code);
+          return createId(
+              new CreateApproval(
+                  incidentId,
+                  incidentVersion,
+                  sessionId,
+                  title,
+                  draft,
+                  assigneeId,
+                  "PRIMARY",
+                  draftRisk),
+              "diagnosis:" + sessionId,
+              auth,
+              approvalId);
+        });
+  }
+
+  @Override
+  public void expireWaiting() {
+    var waiting = graph.waitingApprovals();
+    if (!waiting.isEmpty())
+      for (String approvalId : persistence.expiredPendingApprovals(waiting, now()))
+        expire(approvalId);
+  }
+
+  @Override
+  public io.oncall.alert.diagnosis.DiagnosisModels.Session cancelDiagnosis(
+      String id, Authentication supplied) {
+    var auth = access.require(supplied, "READ");
+    return atomic(
+        () -> {
+          graph.lockApprovalWorkflow();
+          String waiting = graph.waitingApproval(id);
+          var cancelled = diagnoses.cancel(id, auth);
+          if (waiting != null) {
+            var row = persistence.approval(waiting);
+            if (ApprovalStatus.Decision.CANCEL.next(row.status()) != null) {
+              int changed =
+                  persistence.saveDecision(
+                      waiting,
+                      ApprovalStatus.CANCELLED,
+                      null,
+                      auth.getName(),
+                      "诊断会话已取消",
+                      null,
+                      null,
+                      now());
+              if (changed != 1) throw error(409, "APPROVAL_VERSION_CONFLICT");
               incidents.timeline(
-                  inc.incidentId(),
-                  "APPROVAL_REQUESTED",
-                  "申请创建人工处置主工单；审批ID " + created,
+                  row.incidentId(),
+                  "APPROVAL_DECIDED",
+                  "审批 " + waiting + " → " + ApprovalStatus.CANCELLED,
                   auth.getName());
-              remember(key, hash, created);
-              return created;
-            });
-    return getApproval(id, auth);
+            }
+          }
+          return cancelled;
+        });
   }
 
   public Approval getApproval(String id, Authentication supplied) {
@@ -226,10 +359,16 @@ public class TicketService {
     var before = persistence.approval(id);
     incident(before.incidentId(), auth);
     expire(id);
-    return approval(persistence.approval(id));
+    return approval(persistence.approval(id), auth);
   }
 
-  private Approval approval(ApprovalRow r) {
+  private boolean draftVisible(ApprovalRow approval, Authentication auth) {
+    return !graph.isApprovalForSession(approval.sessionId(), approval.id())
+        || diagnoses.get(approval.sessionId(), auth).evidenceCurrent();
+  }
+
+  private Approval approval(ApprovalRow r, Authentication auth) {
+    boolean visible = draftVisible(r, auth);
     return new Approval(
         r.id(),
         r.incidentId(),
@@ -244,15 +383,17 @@ public class TicketService {
         r.riskLevel(),
         r.purpose(),
         r.incidentVersion(),
-        parse(r.originalPayload()),
-        parse(r.approvedPayload()),
+        visible
+            ? parse(r.originalPayload())
+            : mapper.valueToTree(new Payload("诊断建议", "诊断依据已撤回或当前账号无权查看", "")),
+        visible ? parse(r.approvedPayload()) : null,
         r.payloadHash(),
         r.approvedPayloadHash(),
         r.createdAt(),
         r.expiresAt(),
         r.decidedAt(),
         r.workOrderId(),
-        r.errorCode());
+        visible ? r.errorCode() : "EVIDENCE_REVOKED");
   }
 
   public List<Approval> approvals(String incidentId, Authentication supplied) {
@@ -276,6 +417,7 @@ public class TicketService {
         () -> {
           access.require(auth, action == ApprovalStatus.Decision.CANCEL ? "REQUEST" : "APPROVE");
           var r = persistence.approval(id);
+          if (r.sessionId() != null) graph.lockApprovalWorkflow();
           var inc = lockIncident(r.incidentId(), auth);
           String old = prior(key, hash);
           if (old != null) return old;
@@ -303,32 +445,39 @@ public class TicketService {
             remember(key, hash, id);
             return id;
           }
-          if (!ApprovalStatus.PENDING.matches(r.status()))
-            throw error(409, "APPROVAL_NOT_EXECUTABLE");
+          if (action.next(r.status()) == null) throw error(409, "APPROVAL_NOT_EXECUTABLE");
           if (request.expectedVersion() == null || r.version() != request.expectedVersion())
             throw error(409, "APPROVAL_VERSION_CONFLICT");
           if (request.reason() == null
               || request.reason().isBlank()
               || request.reason().length() > 1500) throw error(400, "TICKET_PAYLOAD_INVALID");
           if (action == ApprovalStatus.Decision.APPROVE) {
-            access.require(access.current(r.requestedBy()), "REQUEST");
+            var requester = access.require(access.current(r.requestedBy()), "REQUEST");
             access.assignee(approved.assigneeId());
-            currentDiagnosis(r, auth);
+            currentDiagnosis(r, auth, true);
+            if (r.sessionId() != null && id.equals(graph.waitingApproval(r.sessionId()))) {
+              access.require(requester, "DIAGNOSIS_RESUME");
+              access.scope(inc, requester);
+              currentDiagnosis(r, requester, true);
+            }
             if (inc.version() != r.incidentVersion()) throw error(409, "INCIDENT_VERSION_CONFLICT");
             if (inactiveIncident(inc.status())) throw error(409, "APPROVAL_NOT_EXECUTABLE");
           }
           boolean approving = action == ApprovalStatus.Decision.APPROVE;
-          persistence.saveDecision(
-              id,
-              target,
-              approving ? r.version() + 1 : null,
-              auth.getName(),
-              request.reason(),
-              approving ? approvedJson : null,
-              approving ? approvedHash : null,
-              now());
+          int changed =
+              persistence.saveDecision(
+                  id,
+                  target,
+                  approving ? r.version() + 1 : null,
+                  auth.getName(),
+                  request.reason(),
+                  approving ? approvedJson : null,
+                  approving ? approvedHash : null,
+                  now());
+          if (changed != 1) throw error(409, "APPROVAL_VERSION_CONFLICT");
           incidents.timeline(
               inc.incidentId(), "APPROVAL_DECIDED", "审批 " + id + " → " + target, auth.getName());
+          graph.resolveApproval(r.sessionId(), id, approving ? null : "APPROVAL_" + target.name());
           remember(key, hash, id);
           return id;
         });
@@ -369,7 +518,11 @@ public class TicketService {
     access.require(auth, "EXECUTE");
     var r = persistence.approval(request.approvalId());
     var inc = lockIncident(r.incidentId(), auth);
-    access.require(access.current(r.requestedBy()), "REQUEST");
+    var requester = access.require(access.current(r.requestedBy()), "REQUEST");
+    if (graph.isApprovalForSession(r.sessionId(), r.id())) {
+      access.require(requester, "DIAGNOSIS_RESUME");
+      access.scope(inc, requester);
+    }
     String prior = prior(key, hash);
     if (prior != null) {
       validateParticipants(r);
@@ -387,7 +540,7 @@ public class TicketService {
       return existing;
     }
     if (!r.expiresAt().isAfter(Instant.now())) throw error(409, "APPROVAL_EXPIRED");
-    currentDiagnosis(r, auth);
+    currentDiagnosis(r, auth, false);
     if (inactiveIncident(inc.status())) throw error(409, "APPROVAL_NOT_EXECUTABLE");
     var active = persistence.activePrimaryWorkOrders(inc.incidentId());
     if (!active.isEmpty()) {
@@ -446,18 +599,20 @@ public class TicketService {
   }
 
   private WorkOrder order(WorkOrderRow r, Authentication auth) {
+    boolean visible =
+        r.approvalId() == null || draftVisible(persistence.approval(r.approvalId()), auth);
     return new WorkOrder(
         r.id(),
         r.incidentId(),
         r.approvalId(),
         r.orderNo(),
-        r.title(),
+        visible ? r.title() : "诊断工单",
         r.severity(),
         r.service(),
         r.environment(),
         r.purpose(),
         r.assigneeId(),
-        r.solutionProposal(),
+        visible ? r.solutionProposal() : "诊断依据已撤回或当前账号无权查看",
         r.status(),
         r.version(),
         r.actualActions(),
@@ -514,7 +669,8 @@ public class TicketService {
           }
           String after = target.name();
           int changed =
-              persistence.updateWorkOrder(id, action, target, r.assigneeId(), request, now());
+              persistence.updateWorkOrder(
+                  id, before, action, target, r.assigneeId(), request, now());
           if (changed != 1) throw error(409, "WORK_ORDER_VERSION_CONFLICT");
           if (action == WorkOrderStatus.Action.SUBMIT_FOR_VERIFICATION)
             persistence.insertDisposition(id, request, auth.getName(), now());

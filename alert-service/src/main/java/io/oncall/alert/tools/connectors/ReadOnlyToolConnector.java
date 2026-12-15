@@ -1,11 +1,28 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.tools.connectors;
 
 import static io.oncall.alert.tools.ToolModels.*;
 import static io.oncall.alert.tools.connectors.SafeToolHttp.failure;
 
 import com.fasterxml.jackson.databind.*;
+import io.oncall.alert.platform.ApplicationNameProperties;
 import io.oncall.alert.tools.MetricCatalog;
 import io.oncall.alert.tools.ToolConnector;
+import io.oncall.alert.tools.ToolsProperties;
 import java.lang.management.ManagementFactory;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -34,10 +51,14 @@ public class ReadOnlyToolConnector implements ToolConnector {
   public ReadOnlyToolConnector(
       ObjectMapper mapper,
       ObjectProvider<BuildProperties> build,
-      @Value("${spring.application.name:oncall-alert-service}") String applicationName,
-      @Value("${oncall.tools.skywalking-zone:UTC}") String zone,
-      @Value("${oncall.tools.timeout-ms:5000}") int timeoutMs) {
-    this(mapper, applicationName, build::getIfAvailable, zone, timeoutMs);
+      ApplicationNameProperties application,
+      ToolsProperties properties) {
+    this(
+        mapper,
+        application.name(),
+        build::getIfAvailable,
+        properties.skywalkingZone(),
+        properties.timeoutMs());
   }
 
   ReadOnlyToolConnector(

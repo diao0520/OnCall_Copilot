@@ -1,14 +1,29 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.messaging;
 
+import io.oncall.alert.incident.IncidentAggregator;
+import io.oncall.alert.incident.IncidentRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.oncall.alert.IncidentAggregator;
-import io.oncall.alert.TraceContext;
+import io.oncall.alert.platform.TraceContext;
 import io.oncall.alert.platform.CapacityStages;
 import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -29,17 +44,17 @@ public class MessageConsumer {
   private final ObjectMapper mapper;
   private final MessagingProperties properties;
   private final TransactionTemplate transaction;
-  private final AggregationLocks locks;
+  private final IncidentRepository incidents;
 
   public MessageConsumer(
-      JdbcTemplate jdbc,
+      IncidentRepository incidents,
       AlertOutbox storage,
       IncidentAggregator aggregator,
       ObjectMapper mapper,
       MessagingProperties properties,
       PlatformTransactionManager manager,
       io.micrometer.core.instrument.MeterRegistry meters) {
-    this.locks = new AggregationLocks(jdbc, properties.consumeTimeoutSeconds());
+    this.incidents = incidents;
     this.storage = storage;
     this.meters = meters;
     this.aggregator = aggregator;
@@ -70,7 +85,7 @@ public class MessageConsumer {
                   org.slf4j.LoggerFactory.getLogger(MessageConsumer.class)
                       .info("CAP_TX {} {} {}", eventId, connectionId, System.currentTimeMillis());
                 }
-                boolean mysql = locks.enter();
+                boolean mysql = incidents.enterAggregation(properties.consumeTimeoutSeconds());
                 long held = System.nanoTime();
                 if (!valid(envelope)) {
                   quarantineInside(bytes(envelope), "INVALID_SCHEMA", null, mysql);
@@ -90,7 +105,7 @@ public class MessageConsumer {
                 try (var context = TraceContext.open(routing.traceId())) {
                   if (mysql) {
                     var event = routing;
-                    locks.group(
+                    incidents.lockAggregationGroup(
                         event.group(), event.environment(), event.cluster(), event.legacy());
                     held = System.nanoTime();
                   }
@@ -179,7 +194,7 @@ public class MessageConsumer {
     try {
       transaction.executeWithoutResult(
           tx -> {
-            boolean mysql = locks.enter();
+            boolean mysql = incidents.enterAggregation(properties.consumeTimeoutSeconds());
             quarantineInside(payload, reason, brokerMessageId, mysql);
           });
       meters.counter("oncall.mq.consume.attempts", "outcome", "quarantined").increment();
@@ -197,7 +212,7 @@ public class MessageConsumer {
 
   private void quarantineInside(byte[] body, String reason, String brokerId, boolean mysql) {
     String hash = hashBytes(body);
-    if (mysql) locks.quarantine(hash);
+    if (mysql) incidents.lockQuarantine(hash);
     if (storage.quarantined(properties.consumerGroup(), hash)) return;
     String safeReason =
         java.util.Set.of(

@@ -1,10 +1,30 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Lic
+
+ensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.recovery;
 
+import io.oncall.alert.policy.DependencyRules;
+import io.oncall.alert.incident.IncidentView;
+import io.oncall.alert.platform.Digests;
 import static io.oncall.alert.recovery.RecoveryModels.*;
 import static io.oncall.alert.recovery.RecoveryService.*;
 
 import io.oncall.alert.*;
-import io.oncall.alert.incident.IncidentStatus;
+import io.oncall.alert.incident.IncidentStatus.Transition;
 import io.oncall.alert.tickets.TicketOutbox;
 import io.oncall.alert.tickets.WorkOrderRecoveryWrites;
 import io.oncall.alert.tickets.WorkOrderStatus;
@@ -130,10 +150,8 @@ public class RecoveryClosureService {
           if (inc.version() != body.expectedVersion()) throw error("INCIDENT_VERSION_CONFLICT");
           form(body);
           boolean close = "CLOSE".equals(body.action());
-          if (!(close
-              ? IncidentStatus.RESOLVED.name().equals(inc.status())
-              : IncidentStatus.MITIGATED.name().equals(inc.status())))
-            throw error("TRANSITION_NOT_ALLOWED");
+          var action = close ? Transition.VERIFIED_CLOSE : Transition.VERIFIED_RESOLVE;
+          if (!action.allows(inc.status())) throw error("TRANSITION_NOT_ALLOWED");
           noAlerts(id, service.checkRow(body.checkId()));
           var orders = service.workOrderQueries.recoveryOrdersForIncident(id);
           if (orders.isEmpty()) throw error("VERIFICATION_REQUIRED");
@@ -162,10 +180,9 @@ public class RecoveryClosureService {
                   || body.resolvedAt().isAfter(selected.windowEnd())))
             throw error("RECOVERY_CLOSE_DETAILS_REQUIRED");
           var persisted = service.repository.persistedIncidentRecovery(id);
-          var next = close ? IncidentStatus.CLOSED : IncidentStatus.RESOLVED;
           service.incidents.recordRecoveryOutcome(
-              id,
-              next,
+              inc,
+              action,
               stamp(close ? persisted.resolvedAt() : body.resolvedAt()),
               close ? stamp(Instant.now()) : null,
               close ? persisted.customerImpact() : body.customerImpact());
@@ -173,7 +190,7 @@ public class RecoveryClosureService {
           service.incidents.timeline(
               id,
               close ? "INCIDENT_CLOSED" : "INCIDENT_RESOLVED",
-              "恢复验证后 " + next + "；" + body.reason(),
+              "恢复验证后 " + action.target() + "；" + body.reason(),
               auth.getName());
           service.remember(key, hash, id);
         });

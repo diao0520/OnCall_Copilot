@@ -1,5 +1,25 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Lice
+
+nsed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.diagnosis;
 
+import io.oncall.alert.incident.IncidentRepository;
+import io.oncall.alert.incident.IncidentView;
+import io.oncall.alert.platform.Digests;
 import static io.oncall.alert.diagnosis.DiagnosisModels.*;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -20,7 +40,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class DiagnosisService {
-  static final Set<String> ACTIVE = DiagnosisStatus.activeValues();
   static final Set<String> TERMINAL = DiagnosisStatus.terminalValues();
   private final DiagnosisRepository repository;
   private final IncidentRepository incidents;
@@ -74,7 +93,14 @@ public class DiagnosisService {
               String requestKey = Digests.sha256(auth.getName() + "\n" + key),
                   hash =
                       Digests.sha256(
-                          incidentId + "\n" + request.expectedVersion() + "\n" + request.retryOf());
+                          incidentId
+                              + "\n"
+                              + request.expectedVersion()
+                              + "\n"
+                              + request.retryOf()
+                              + (request.approvalAssigneeId() == null
+                                  ? ""
+                                  : "\n" + request.approvalAssigneeId()));
               var prior = repository.findRequest(requestKey);
               if (prior != null) {
                 if (!hash.equals(prior.payloadHash()))
@@ -94,15 +120,20 @@ public class DiagnosisService {
                 if (!incidentId.equals(parent.incidentId()))
                   throw error(409, "DIAGNOSIS_RETRY_INCIDENT_MISMATCH");
                 authorizeMutation(parent, auth);
-                if (!TERMINAL.contains(parent.status()))
-                  throw error(409, "DIAGNOSIS_RETRY_NOT_TERMINAL");
+                if (!parent.status().isTerminal()) throw error(409, "DIAGNOSIS_RETRY_NOT_TERMINAL");
                 attempt = parent.attempt() + 1;
                 if (attempt > 3) throw error(429, "DIAGNOSIS_RETRY_LIMIT");
               }
               var active = repository.activeSessionIds(incidentId);
               String sessionId;
-              if (!active.isEmpty()) sessionId = active.getFirst();
-              else {
+              if (!active.isEmpty()) {
+                sessionId = active.getFirst();
+                var existing = row(sessionId);
+                if (request.approvalAssigneeId() != null
+                    && (!auth.getName().equals(existing.requestedBy())
+                        || !request.approvalAssigneeId().equals(existing.approvalAssigneeId())))
+                  throw error(409, "DIAGNOSIS_APPROVAL_SESSION_CONFLICT");
+              } else {
                 int queued = repository.activeSessionCount();
                 if (queued >= 20) throw error(429, "DIAGNOSIS_QUEUE_FULL");
                 int recent =
@@ -119,6 +150,7 @@ public class DiagnosisService {
                     gateway.provider(),
                     gateway.promptVersion(),
                     request.retryOf(),
+                    request.approvalAssigneeId(),
                     attempt,
                     Instant.now());
                 event(sessionId, DiagnosisStatus.QUEUED.name(), DiagnosisStatus.QUEUED.name());
@@ -139,7 +171,8 @@ public class DiagnosisService {
     incidents.get(row.incidentId(), auth);
     var evidence = evidence(row);
     boolean current = evidence.stream().allMatch(e -> current(e, auth));
-    String status = row.status(), errorCode = row.errorCode();
+    DiagnosisStatus status = row.status();
+    String errorCode = row.errorCode();
     JsonNode report = parse(row.reportJson());
     if (report != null) {
       var inputEvidence =
@@ -173,14 +206,14 @@ public class DiagnosisService {
     }
     if (!current) {
       report = null;
-      if (DiagnosisStatus.COMPLETED.name().equals(status)) status = DiagnosisStatus.PARTIAL.name();
+      if (status == DiagnosisStatus.COMPLETED) status = DiagnosisStatus.PARTIAL;
       errorCode = "DIAGNOSIS_EVIDENCE_REVOKED";
     }
     var feedback = repository.feedbackValues(id, auth.getName());
     return new Session(
         id,
         row.incidentId(),
-        status,
+        status.name(),
         row.stage(),
         row.requestedBy(),
         row.createdAt(),
@@ -204,7 +237,7 @@ public class DiagnosisService {
           lock();
           var row = row(id);
           authorizeMutation(row, auth);
-          if (ACTIVE.contains(row.status())) {
+          if (row.status().canTransitionTo(DiagnosisStatus.CANCELLED)) {
             repository.cancelSession(id, Instant.now());
             tools.finishRunning(id, "CANCELLED", "TOOL_CANCELLED");
             repository.cancelRunningSteps(id, Instant.now());
@@ -231,13 +264,13 @@ public class DiagnosisService {
   String eventStatus(String id, Authentication auth) {
     var row = row(id);
     incidents.get(row.incidentId(), auth);
-    return row.status();
+    return row.status().name();
   }
 
   Instant activeCreatedAt(String id, Authentication auth) {
     var row = row(id);
     incidents.get(row.incidentId(), auth);
-    return ACTIVE.contains(row.status()) ? row.createdAt() : null;
+    return row.status().isTerminal() ? null : row.createdAt();
   }
 
   Event visibleEvent(String id, Event event, Authentication auth) {

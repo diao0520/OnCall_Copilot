@@ -1,10 +1,27 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.diagnosis.model;
 
 import com.fasterxml.jackson.databind.*;
 import io.oncall.alert.analytics.api.CostLedger;
+import io.oncall.alert.diagnosis.DiagnosisProperties;
 import io.oncall.alert.knowledge.KnowledgeSearch;
 import io.oncall.alert.llm.*;
 import io.oncall.alert.tools.ToolModels.Evidence;
+import io.oncall.alert.tools.ToolsProperties;
 import io.oncall.common.BusinessException;
 import java.time.Instant;
 import java.util.*;
@@ -23,12 +40,8 @@ public class DiagnosisModelGateway {
   private final AtomicReference<Health> health;
   private final ReentrantLock invocation = new ReentrantLock();
 
-  @org.springframework.beans.factory.annotation.Value("${oncall.tools.enabled:false}")
-  private boolean toolModeEnabled;
-
-  @org.springframework.beans.factory.annotation.Value(
-      "${oncall.diagnosis.graph.adaptive-enabled:false}")
-  private boolean adaptiveModeEnabled;
+  private final boolean toolModeEnabled;
+  private final boolean adaptiveModeEnabled;
 
   public record Health(
       boolean enabled,
@@ -44,7 +57,30 @@ public class DiagnosisModelGateway {
       LlmProperties properties,
       DiagnosisReportParser parser,
       ObjectMapper mapper) {
-    this(client, properties, parser, mapper, null);
+    this(
+        client,
+        properties,
+        parser,
+        mapper,
+        null,
+        DiagnosisProperties.defaults(),
+        ToolsProperties.defaults());
+  }
+
+  public DiagnosisModelGateway(
+      ChatClient client,
+      LlmProperties properties,
+      DiagnosisReportParser parser,
+      ObjectMapper mapper,
+      CostLedger ledger) {
+    this(
+        client,
+        properties,
+        parser,
+        mapper,
+        ledger,
+        DiagnosisProperties.defaults(),
+        ToolsProperties.defaults());
   }
 
   @org.springframework.beans.factory.annotation.Autowired
@@ -53,12 +89,16 @@ public class DiagnosisModelGateway {
       LlmProperties properties,
       DiagnosisReportParser parser,
       ObjectMapper mapper,
-      CostLedger ledger) {
+      CostLedger ledger,
+      DiagnosisProperties diagnosis,
+      ToolsProperties tools) {
     this.client = client;
     this.ledger = ledger;
     this.properties = properties;
     this.parser = parser;
     this.mapper = mapper;
+    this.toolModeEnabled = tools.enabled();
+    this.adaptiveModeEnabled = diagnosis.graph().adaptiveEnabled();
     health =
         new AtomicReference<>(
             new Health(enabled(), provider(), model(), "UNKNOWN", null, null, null));

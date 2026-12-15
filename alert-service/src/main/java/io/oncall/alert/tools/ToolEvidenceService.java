@@ -1,5 +1,22 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.tools;
 
+import io.oncall.alert.security.ScopeAccess;
+import io.oncall.alert.incident.IncidentRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.oncall.alert.*;
@@ -15,7 +32,6 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.BooleanSupplier;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -30,8 +46,6 @@ public class ToolEvidenceService {
   private static final String RESTRICTED = "RESTRICTED";
   private static final List<String> PLAN =
       List.of("query_metrics", "query_traces", "search_logs", "health_check", "get_deployment");
-  private static final Set<String> STATUSES =
-      Set.of("SUCCESS", "PARTIAL", "TIMEOUT", "FAILED", "DENIED", "NOT_CONFIGURED", "CANCELLED");
   private static final Set<String> ORIGINS =
       Set.of("REAL_LOCAL", "REAL_REMOTE", "CONFIGURATION", "MOCK");
   private static final Set<String> SOURCES =
@@ -79,6 +93,7 @@ public class ToolEvidenceService {
   private final ObjectMapper mapper;
   private final TransactionTemplate tx;
   private final boolean enabled;
+  private final int timeoutMs;
   private final ExecutorService executor =
       new ThreadPoolExecutor(
           2,
@@ -106,7 +121,7 @@ public class ToolEvidenceService {
       PlatformTransactionManager manager,
       ToolProgress toolProgress,
       io.micrometer.core.instrument.MeterRegistry meters,
-      @Value("${oncall.tools.enabled:false}") boolean enabled) {
+      ToolsProperties properties) {
     this.repository = repository;
     this.targets = targets;
     this.guard = guard;
@@ -117,7 +132,8 @@ public class ToolEvidenceService {
     this.users = users;
     this.mapper = mapper;
     this.tx = new TransactionTemplate(manager);
-    this.enabled = enabled;
+    this.enabled = properties.enabled();
+    this.timeoutMs = properties.timeoutMs();
     this.toolProgress = toolProgress;
     this.meters = meters;
   }
@@ -253,8 +269,8 @@ public class ToolEvidenceService {
   }
 
   public void finishRunning(String sessionId, String status, String code) {
-    if (status == null
-        || !Set.of("FAILED", "CANCELLED").contains(status)
+    ToolCallStatus target = ToolCallStatus.parse(status);
+    if (target != ToolCallStatus.FAILED && target != ToolCallStatus.CANCELLED
         || code == null
         || !Set.of(
                 "TOOL_LEASE_EXPIRED",
@@ -269,7 +285,7 @@ public class ToolEvidenceService {
           Instant now = Instant.now();
           for (var row : ids) {
             long duration = Math.max(0, Duration.between(row.startedAt(), now).toMillis());
-            repository.stopRunningCall(row.id(), status, code, now, duration);
+            repository.stopRunningCall(row.id(), target, code, now, duration);
           }
         });
   }
@@ -277,10 +293,8 @@ public class ToolEvidenceService {
   private ToolOutcome invoke(ToolConnector connector, ServiceTarget target, ToolRequest request) {
     var timer = io.micrometer.core.instrument.Timer.start(meters);
     var outcome = invokeConnector(connector, target, request);
-    String status =
-        outcome != null && outcome.status() != null && STATUSES.contains(outcome.status())
-            ? outcome.status()
-            : "INVALID";
+    ToolCallStatus result = outcome == null ? null : ToolCallStatus.parse(outcome.status());
+    String status = ToolCallStatus.RUNNING.canTransitionTo(result) ? result.name() : "INVALID";
     var tool = PLAN.contains(request.tool()) ? request.tool() : "other";
     meters.counter("oncall.tool.calls", "tool", tool, "outcome", status).increment();
     timer.stop(meters.timer("oncall.tool.latency", "tool", tool));
@@ -297,7 +311,7 @@ public class ToolEvidenceService {
           "FAILED", "TOOL_BUSY", source(request.tool()), "CONFIGURATION", "只读连接器繁忙", List.of());
     }
     try {
-      return future.get(5, TimeUnit.SECONDS);
+      return future.get(timeoutMs, TimeUnit.MILLISECONDS);
     } catch (TimeoutException ex) {
       future.cancel(true);
       return new ToolOutcome(
@@ -357,13 +371,14 @@ public class ToolEvidenceService {
         status -> {
           String sessionStatus = repository.lockSessionStatus(sessionId);
           var row = repository.lockCall(callId);
-          if (!"RUNNING".equals(row.status())) return;
+          if (!ToolCallStatus.RUNNING.name().equals(row.status())) return;
           ToolOutcome value =
               Set.of("RETRIEVING", "GENERATING").contains(sessionStatus) ? outcome : cancelled();
           Instant now = Instant.now();
           long duration = Math.max(0, Duration.between(row.startedAt(), now).toMillis());
 
-          repository.finishCall(callId, value, json(value.observations()), now, duration);
+          if (!repository.finishCall(callId, value, json(value.observations()), now, duration))
+            return;
           if (Set.of("SUCCESS", "PARTIAL").contains(value.status())
               && !value.observations().isEmpty())
             insertEvidence(
@@ -373,8 +388,8 @@ public class ToolEvidenceService {
   }
 
   private ToolOutcome safe(ToolOutcome outcome, int limit, String fallbackSource) {
-    if (outcome == null
-        || !STATUSES.contains(outcome.status() == null ? "" : outcome.status())
+    ToolCallStatus target = outcome == null ? null : ToolCallStatus.parse(outcome.status());
+    if (!ToolCallStatus.RUNNING.canTransitionTo(target)
         || !SOURCES.contains(outcome.sourceType() == null ? "" : outcome.sourceType())
         || !ORIGINS.contains(outcome.origin() == null ? "" : outcome.origin())
         || !CODES.contains(outcome.code() == null ? "" : outcome.code())
@@ -488,12 +503,17 @@ public class ToolEvidenceService {
     tx.executeWithoutResult(
         status -> {
           String sessionStatus = repository.lockSessionStatus(sessionId);
+          // 取消与知识证据写入共享会话锁，迟到结果必须保持原终态。
+          if (!ToolCallStatus.RUNNING.name().equals(repository.lockCall(callId).status())) return;
           repository.setCallStartedAt(callId, started);
           if (!Set.of("RETRIEVING", "GENERATING").contains(sessionStatus)) {
-            repository.cancelKnowledgeCall(
+            Instant finished = Instant.now();
+            repository.stopRunningCall(
                 callId,
-                Instant.now(),
-                Math.max(0, Duration.between(started, Instant.now()).toMillis()));
+                ToolCallStatus.CANCELLED,
+                "TOOL_CANCELLED",
+                finished,
+                Math.max(0, Duration.between(started, finished).toMillis()));
             event(sessionId, "search_knowledge", "FINISHED");
             return;
           }

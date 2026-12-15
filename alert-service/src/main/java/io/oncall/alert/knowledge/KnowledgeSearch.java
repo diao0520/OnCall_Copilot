@@ -1,6 +1,21 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.knowledge;
 
-import io.oncall.alert.RequestContext;
+import io.oncall.alert.platform.RequestContext;
 import io.oncall.alert.knowledge.vector.*;
 import io.oncall.common.ApiResponse;
 import io.oncall.common.BusinessException;
@@ -32,12 +47,9 @@ public class KnowledgeSearch {
       EmbeddingClient embeddings,
       MilvusVectorStore store,
       io.micrometer.core.instrument.MeterRegistry meters,
-      @org.springframework.beans.factory.annotation.Value("${oncall.rag.top-k:5}") int defaultTopK,
-      @org.springframework.beans.factory.annotation.Value("${oncall.rag.rrf-k:60}") int rrfK) {
-    if (defaultTopK < 1 || defaultTopK > 20 || rrfK < 1 || rrfK > 1000)
-      throw new IllegalArgumentException("Invalid RAG top-k or rrf-k");
-    this.defaultTopK = defaultTopK;
-    this.rrfK = rrfK;
+      RagProperties rag) {
+    this.defaultTopK = rag.topK();
+    this.rrfK = rag.rrfK();
     this.meters = meters;
     this.repository = repository;
     this.vector = vector;

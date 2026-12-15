@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.platform;
 
 import com.zaxxer.hikari.HikariConfig;
@@ -5,7 +20,6 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.util.Map;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.flyway.FlywayConnectionDetails;
 import org.springframework.boot.autoconfigure.flyway.FlywayDataSource;
@@ -23,29 +37,31 @@ import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "oncall.datasource.worker.enabled", havingValue = "true")
-@EnableConfigurationProperties(DataSourceProperties.class)
+@EnableConfigurationProperties({DataSourceProperties.class, DataSourcePoolProperties.class})
 public class WorkerDataSourceConfiguration {
   private static final String WEB = "oncallWebDataSource";
   private static final String WORKER = "oncallWorkerDataSource";
 
   @Bean(name = WEB, destroyMethod = "close")
   HikariDataSource webDataSource(
-      DataSourceProperties connection,
-      Environment environment,
-      @Value("${oncall.datasource.web.maximum-pool-size:14}") int maximum,
-      @Value("${oncall.datasource.web.minimum-idle:5}") int minimum) {
-    if (maximum < 2)
-      throw new IllegalArgumentException("Flyway needs at least two web connections");
-    return pool(connection, environment, "oncall-web", maximum, minimum);
+      DataSourceProperties connection, Environment environment, DataSourcePoolProperties pool) {
+    return pool(
+        connection,
+        environment,
+        "oncall-web",
+        pool.web().maximumPoolSize(),
+        pool.web().minimumIdle());
   }
 
   @Bean(name = WORKER, destroyMethod = "close")
   HikariDataSource workerDataSource(
-      DataSourceProperties connection,
-      Environment environment,
-      @Value("${oncall.datasource.worker.maximum-pool-size:6}") int maximum,
-      @Value("${oncall.datasource.worker.minimum-idle:1}") int minimum) {
-    return pool(connection, environment, "oncall-worker", maximum, minimum);
+      DataSourceProperties connection, Environment environment, DataSourcePoolProperties pool) {
+    return pool(
+        connection,
+        environment,
+        "oncall-worker",
+        pool.worker().maximumPoolSize(),
+        pool.worker().minimumIdle());
   }
 
   @Bean(defaultCandidate = false, destroyMethod = "")

@@ -1,8 +1,23 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.diagnosis;
 
 import static io.oncall.alert.diagnosis.DiagnosisModels.*;
 
-import io.oncall.alert.RequestContext;
+import io.oncall.alert.platform.RequestContext;
 import io.oncall.common.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -19,10 +34,13 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class DiagnosisController {
   private final DiagnosisService service;
   private final DiagnosisEventStream stream;
+  private final DiagnosisApprovalGateway approvals;
 
-  public DiagnosisController(DiagnosisService service, DiagnosisEventStream stream) {
+  public DiagnosisController(
+      DiagnosisService service, DiagnosisEventStream stream, DiagnosisApprovalGateway approvals) {
     this.service = service;
     this.stream = stream;
+    this.approvals = approvals;
   }
 
   @GetMapping("/incidents/{id}/diagnosis-preview")
@@ -37,6 +55,8 @@ public class DiagnosisController {
       @RequestHeader(value = "Idempotency-Key", required = false) String key,
       Authentication auth,
       HttpServletRequest request) {
+    if (body.approvalAssigneeId() != null)
+      approvals.validateRequest(auth, body.approvalAssigneeId());
     return ResponseEntity.accepted().body(ok(service.start(id, body, key, auth), request));
   }
 
@@ -52,7 +72,7 @@ public class DiagnosisController {
 
   @PostMapping("/diagnoses/{id}/cancel")
   public Object cancel(@PathVariable String id, Authentication auth, HttpServletRequest request) {
-    return ok(service.cancel(id, auth), request);
+    return ok(approvals.cancelDiagnosis(id, auth), request);
   }
 
   @PostMapping("/diagnoses/{id}/feedback")

@@ -1,9 +1,25 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.notification.internal;
 
-import io.oncall.alert.notification.NotificationPolicy.TaskState;
+import io.oncall.alert.policy.NotificationPolicy;
+import io.oncall.alert.policy.NotificationStatus;
+import io.oncall.alert.policy.NotificationPolicy.TaskState;
 import io.oncall.alert.notification.NotificationTasks.Task;
 import io.oncall.alert.platform.SqlDialect;
-import io.oncall.alert.policy.NotificationStatus;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -72,9 +88,10 @@ public class NoticeDeliveryRepository {
     queries
         .getJdbcOperations()
         .update(
-            "INSERT INTO notification_task(id,incident_id,kind,status,message_text,next_attempt_at,created_at,trace_id) VALUES(?,?,'INCIDENT_CREATED','PENDING',?,?,?,?)",
+            "INSERT INTO notification_task(id,incident_id,kind,status,message_text,next_attempt_at,created_at,trace_id) VALUES(?,?,'INCIDENT_CREATED',?,?,?,?,?)",
             id,
             incidentId,
+            NotificationStatus.PENDING.name(),
             message,
             Timestamp.from(nextAttempt),
             Timestamp.from(createdAt),
@@ -87,10 +104,11 @@ public class NoticeDeliveryRepository {
     queries
         .getJdbcOperations()
         .update(
-            "INSERT INTO notification_task(id,incident_id,kind,status,message_text,next_attempt_at,created_at) VALUES(?,?,?,'PENDING',?,?,?)",
+            "INSERT INTO notification_task(id,incident_id,kind,status,message_text,next_attempt_at,created_at) VALUES(?,?,?,?,?,?,?)",
             id,
             incidentId,
             kind,
+            NotificationStatus.PENDING.name(),
             message,
             ts,
             ts);
@@ -138,13 +156,16 @@ public class NoticeDeliveryRepository {
     return rows.isEmpty() ? null : rows.getFirst();
   }
 
-  public void retry(String id, Instant now) {
-    queries
-        .getJdbcOperations()
-        .update(
-            "UPDATE notification_task SET status='PENDING',attempts=0,last_error=NULL,next_attempt_at=? WHERE id=?",
-            Timestamp.from(now),
-            id);
+  public boolean retry(String id, Instant now) {
+    return queries
+            .getJdbcOperations()
+            .update(
+                "UPDATE notification_task SET status=?,attempts=0,last_error=NULL,next_attempt_at=? WHERE id=? AND status=?",
+                NotificationStatus.PENDING.name(),
+                Timestamp.from(now),
+                id,
+                NotificationStatus.DLQ.name())
+        == 1;
   }
 
   public Long connectionId() {
@@ -159,7 +180,9 @@ public class NoticeDeliveryRepository {
     queries
         .getJdbcOperations()
         .update(
-            "UPDATE notification_task SET status='DELIVERY_UNCERTAIN',last_error='LEASE_EXPIRED',claim_token=NULL WHERE status='CLAIMED' AND lease_until<?",
+            "UPDATE notification_task SET status=?,last_error='LEASE_EXPIRED',claim_token=NULL WHERE status=? AND lease_until<?",
+            NotificationStatus.DELIVERY_UNCERTAIN.name(),
+            NotificationStatus.CLAIMED.name(),
             Timestamp.from(now));
   }
 
@@ -190,9 +213,10 @@ public class NoticeDeliveryRepository {
     return queries.update(
             """
         UPDATE notification_channel_gate
-        SET paused=:paused,version=version+1,updated_by=:actor,updated_at=CURRENT_TIMESTAMP
+        SET paused=:paused,version=version+1,updated_by=:actor,updated_at=%s
         WHERE channel='WECOM' AND version=:expectedVersion
-        """,
+        """
+                .formatted(SqlDialect.CURRENT_TIMESTAMP),
             parameters)
         == 1;
   }
@@ -212,7 +236,7 @@ public class NoticeDeliveryRepository {
         .getJdbcOperations()
         .query(
             "SELECT id,incident_id,kind,status,last_error,message_text,trace_id FROM notification_task"
-                + " WHERE status='PENDING' AND (attempts=0 OR next_attempt_at<=?)"
+                + " WHERE status=? AND (attempts=0 OR next_attempt_at<=?)"
                 + " ORDER BY created_at,id LIMIT ? FOR UPDATE",
             (row, index) ->
                 new PendingDelivery(
@@ -224,18 +248,22 @@ public class NoticeDeliveryRepository {
                         row.getString("last_error")),
                     row.getString("message_text"),
                     row.getString("trace_id")),
+            NotificationStatus.PENDING.name(),
             Timestamp.from(now),
             limit);
   }
 
-  public void claim(String id, String token, Instant leaseUntil) {
-    queries
-        .getJdbcOperations()
-        .update(
-            "UPDATE notification_task SET status='CLAIMED',attempts=attempts+1,claim_token=?,lease_until=? WHERE id=?",
-            token,
-            Timestamp.from(leaseUntil),
-            id);
+  public boolean claim(String id, String token, Instant leaseUntil) {
+    return queries
+            .getJdbcOperations()
+            .update(
+                "UPDATE notification_task SET status=?,attempts=attempts+1,claim_token=?,lease_until=? WHERE id=? AND status=?",
+                NotificationStatus.CLAIMED.name(),
+                token,
+                Timestamp.from(leaseUntil),
+                id,
+                NotificationStatus.PENDING.name())
+        == 1;
   }
 
   public void reserveChannelUntil(Instant until) {
@@ -251,9 +279,10 @@ public class NoticeDeliveryRepository {
         queries
             .getJdbcOperations()
             .queryForList(
-                "SELECT attempts FROM notification_task WHERE id=? AND status='CLAIMED' AND claim_token=? FOR UPDATE",
+                "SELECT attempts FROM notification_task WHERE id=? AND status=? AND claim_token=? FOR UPDATE",
                 Integer.class,
                 id,
+                NotificationStatus.CLAIMED.name(),
                 token);
     return rows.isEmpty() ? null : rows.getFirst();
   }
@@ -265,15 +294,18 @@ public class NoticeDeliveryRepository {
       Instant nextAttempt,
       Instant sentAt,
       String error) {
+    if (!NotificationStatus.CLAIMED.permitsTransition(status))
+      throw new IllegalArgumentException("Invalid notification delivery result: " + status);
     queries
         .getJdbcOperations()
         .update(
-            "UPDATE notification_task SET status=?,next_attempt_at=?,sent_at=?,last_error=?,claim_token=NULL,lease_until=NULL WHERE id=? AND claim_token=?",
+            "UPDATE notification_task SET status=?,next_attempt_at=?,sent_at=?,last_error=?,claim_token=NULL,lease_until=NULL WHERE id=? AND status=? AND claim_token=?",
             status.name(),
             Timestamp.from(nextAttempt),
             sentAt == null ? null : Timestamp.from(sentAt),
             error,
             id,
+            NotificationStatus.CLAIMED.name(),
             token);
   }
 }

@@ -1,9 +1,24 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.tickets;
 
+import io.oncall.alert.incident.IncidentView;
 import static io.oncall.alert.tickets.TicketModels.*;
 
-import io.oncall.alert.Digests;
-import io.oncall.alert.IncidentView;
+import io.oncall.alert.platform.Digests;
 import io.oncall.alert.messaging.OutboxStatus;
 import io.oncall.alert.messaging.TicketEvent;
 import io.oncall.alert.platform.SqlDialect;
@@ -22,8 +37,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 class TicketPersistence {
   private static final String READY =
-      "(status='NEW' OR (status='PENDING' AND next_attempt_at<=?)"
-          + " OR (status='PUBLISHING' AND lease_until<=?))";
+      "(status=? OR (status=? AND next_attempt_at<=?)" + " OR (status=? AND lease_until<=?))";
 
   private final NamedParameterJdbcTemplate jdbc;
 
@@ -148,6 +162,13 @@ class TicketPersistence {
     return timestamp == null ? null : timestamp.toInstant();
   }
 
+  List<String> expiredPendingApprovals(List<String> ids, Timestamp now) {
+    return jdbc.queryForList(
+        "SELECT id FROM approval_request WHERE id IN (:ids) AND status=:pending AND expires_at<=:now",
+        Map.of("ids", ids, "pending", ApprovalStatus.PENDING.name(), "now", now),
+        String.class);
+  }
+
   int expireApproval(String id, Timestamp expiresAt) {
     return jdbc.update(
         """
@@ -194,7 +215,7 @@ class TicketPersistence {
             .addValue("expiresAt", Timestamp.from(instant.plusSeconds(1800))));
   }
 
-  void saveDecision(
+  int saveDecision(
       String id,
       ApprovalStatus target,
       Long approvedVersion,
@@ -203,14 +224,15 @@ class TicketPersistence {
       String payload,
       String payloadHash,
       Timestamp decidedAt) {
-    jdbc.update(
+    return jdbc.update(
         """
         UPDATE approval_request SET status=:status,version=version+1,
             approved_version=:approvedVersion,approver_id=:approver,reason=:reason,
             approved_payload=:payload,approved_payload_hash=:payloadHash,decided_at=:decidedAt
-        WHERE id=:id
+        WHERE id=:id AND status=:pending
         """,
         new MapSqlParameterSource("id", id)
+            .addValue("pending", ApprovalStatus.PENDING.name())
             .addValue("status", target.name())
             .addValue("approvedVersion", approvedVersion)
             .addValue("approver", actor)
@@ -243,9 +265,10 @@ class TicketPersistence {
     jdbc.update(
         """
         UPDATE approval_request SET execution_status=:status, error_code=:errorCode
-        WHERE id=:id
+        WHERE id=:id AND execution_status<>:succeeded
         """,
         new MapSqlParameterSource()
+            .addValue("succeeded", ApprovalStatus.Execution.SUCCEEDED.name())
             .addValue("status", ApprovalStatus.Execution.FAILED.name())
             .addValue("errorCode", code)
             .addValue("id", id));
@@ -339,6 +362,7 @@ class TicketPersistence {
 
   int updateWorkOrder(
       String id,
+      String source,
       WorkOrderStatus.Action action,
       WorkOrderStatus target,
       String existingAssignee,
@@ -351,10 +375,11 @@ class TicketPersistence {
             action_result=COALESCE(:actionResult, action_result),
             evidence=COALESCE(:evidence, evidence), performed_at=COALESCE(:performedAt,
             performed_at), version=version+1, updated_at=:updatedAt
-        WHERE id=:id AND version=:expectedVersion
+        WHERE id=:id AND version=:expectedVersion AND status=:source
         """,
         new MapSqlParameterSource()
             .addValue("status", target.name())
+            .addValue("source", source)
             .addValue(
                 "assigneeId",
                 action == WorkOrderStatus.Action.ASSIGN ? request.assigneeId() : existingAssignee)
@@ -600,11 +625,12 @@ class TicketPersistence {
   void appendTicketEvent(String workOrderId, String incidentId, String eventType) {
     jdbc.getJdbcOperations()
         .update(
-            "INSERT INTO ticket_outbox(id,incident_id,work_order_id,event_type,status,created_at) VALUES(?,?,?,?,'NEW',?)",
+            "INSERT INTO ticket_outbox(id,incident_id,work_order_id,event_type,status,created_at) VALUES(?,?,?,?,?,?)",
             UUID.randomUUID().toString(),
             incidentId,
             workOrderId,
             eventType,
+            OutboxStatus.NEW.name(),
             Timestamp.from(Instant.now()));
   }
 
@@ -614,7 +640,10 @@ class TicketPersistence {
         .queryForList(
             "SELECT id FROM ticket_outbox WHERE " + READY + " ORDER BY created_at,id LIMIT 20",
             String.class,
+            OutboxStatus.NEW.name(),
+            OutboxStatus.PENDING.name(),
             now,
+            OutboxStatus.PUBLISHING.name(),
             now);
   }
 
@@ -625,13 +654,17 @@ class TicketPersistence {
     int claimed =
         jdbc.getJdbcOperations()
             .update(
-                "UPDATE ticket_outbox SET status='PUBLISHING',claim_token=?,lease_until=?,send_attempts=send_attempts+1"
+                "UPDATE ticket_outbox SET status=?,claim_token=?,lease_until=?,send_attempts=send_attempts+1"
                     + " WHERE id=? AND "
                     + READY,
+                OutboxStatus.PUBLISHING.name(),
                 token,
                 Timestamp.from(now.plusSeconds(leaseSeconds)),
                 id,
+                OutboxStatus.NEW.name(),
+                OutboxStatus.PENDING.name(),
                 current,
+                OutboxStatus.PUBLISHING.name(),
                 current);
     if (claimed == 0) return null;
     return jdbc.getJdbcOperations()
@@ -654,10 +687,12 @@ class TicketPersistence {
   void markTicketPublished(TicketOutbox.Claim claim) {
     jdbc.getJdbcOperations()
         .update(
-            "UPDATE ticket_outbox SET status='PUBLISHED',published_at=?,next_attempt_at=NULL,last_error=NULL,"
-                + "claim_token=NULL,lease_until=NULL WHERE id=? AND status='PUBLISHING' AND claim_token=?",
+            "UPDATE ticket_outbox SET status=?,published_at=?,next_attempt_at=NULL,last_error=NULL,"
+                + "claim_token=NULL,lease_until=NULL WHERE id=? AND status=? AND claim_token=?",
+            OutboxStatus.PUBLISHED.name(),
             Timestamp.from(Instant.now()),
             claim.event().eventId(),
+            OutboxStatus.PUBLISHING.name(),
             claim.token());
   }
 
@@ -667,7 +702,7 @@ class TicketPersistence {
     jdbc.getJdbcOperations()
         .update(
             "UPDATE ticket_outbox SET status=?,attempts=?,next_attempt_at=?,last_error=?,claim_token=NULL,"
-                + "lease_until=NULL WHERE id=? AND status='PUBLISHING' AND claim_token=?",
+                + "lease_until=NULL WHERE id=? AND status=? AND claim_token=?",
             state.name(),
             attempts,
             state == OutboxStatus.DLQ
@@ -675,6 +710,7 @@ class TicketPersistence {
                 : Timestamp.from(Instant.now().plusSeconds(Math.min(60, 1L << attempts))),
             failure.getClass().getSimpleName(),
             claim.event().eventId(),
+            OutboxStatus.PUBLISHING.name(),
             claim.token());
   }
 
@@ -710,10 +746,12 @@ class TicketPersistence {
   void replayTicketEvent(String id) {
     jdbc.getJdbcOperations()
         .update(
-            "UPDATE ticket_outbox SET status='PENDING',attempts=0,next_attempt_at=?,last_error=NULL,"
-                + "claim_token=NULL,lease_until=NULL WHERE id=?",
+            "UPDATE ticket_outbox SET status=?,attempts=0,next_attempt_at=?,last_error=NULL,"
+                + "claim_token=NULL,lease_until=NULL WHERE id=? AND status=?",
+            OutboxStatus.PENDING.name(),
             Timestamp.from(Instant.now()),
-            id);
+            id,
+            OutboxStatus.DLQ.name());
   }
 
   private static final String RECOVERY_COLUMNS =
@@ -750,8 +788,14 @@ class TicketPersistence {
   boolean hasOtherOpenOrders(String incidentId, String orderId) {
     var count =
         jdbc.queryForObject(
-            "SELECT COUNT(*) FROM work_order WHERE incident_id=:incident AND id<>:orderId AND status<>'CLOSED'",
-            java.util.Map.of("incident", incidentId, "orderId", orderId),
+            "SELECT COUNT(*) FROM work_order WHERE incident_id=:incident AND id<>:orderId AND status<>:closed",
+            Map.of(
+                "incident",
+                incidentId,
+                "orderId",
+                orderId,
+                "closed",
+                WorkOrderStatus.CLOSED.name()),
             Integer.class);
     return count != null && count > 0;
   }

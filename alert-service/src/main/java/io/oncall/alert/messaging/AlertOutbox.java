@@ -1,6 +1,21 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.messaging;
 
-import io.oncall.alert.TraceContext;
+import io.oncall.alert.platform.TraceContext;
 import io.oncall.alert.platform.SqlDialect;
 import io.oncall.common.BusinessException;
 import java.sql.Timestamp;
@@ -43,10 +58,11 @@ public class AlertOutbox {
   @Transactional(propagation = Propagation.MANDATORY)
   public void enqueue(String alertEventId, Instant now, String traceId) {
     jdbc.update(
-        "INSERT INTO outbox_event(id,event_id,alert_event_id,status,next_attempt_at,created_at,trace_id) VALUES(?,?,?,'PENDING',?,?,?)",
+        "INSERT INTO outbox_event(id,event_id,alert_event_id,status,next_attempt_at,created_at,trace_id) VALUES(?,?,?,?,?,?,?)",
         UUID.randomUUID().toString(),
         UUID.randomUUID().toString(),
         alertEventId,
+        OutboxStatus.PENDING.name(),
         Timestamp.from(now),
         Timestamp.from(now),
         TraceContext.validId(traceId));
@@ -54,17 +70,19 @@ public class AlertOutbox {
 
   public List<String> candidates(int limit) {
     return jdbc.queryForList(
-        "SELECT id FROM outbox_event WHERE (status='PENDING' AND (attempts=0 OR next_attempt_at<=?)) OR (status='PUBLISHING' AND lease_until<?) ORDER BY created_at,id LIMIT "
-            + limit,
+        "SELECT id FROM outbox_event WHERE (status=? AND (attempts=0 OR next_attempt_at<=?)) OR (status=? AND lease_until<?) ORDER BY created_at,id LIMIT ?",
         String.class,
+        OutboxStatus.PENDING.name(),
         Timestamp.from(Instant.now()),
-        Timestamp.from(Instant.now()));
+        OutboxStatus.PUBLISHING.name(),
+        Timestamp.from(Instant.now()),
+        limit);
   }
 
   private static final String READY =
-      "((status='PENDING' AND (attempts=0 OR next_attempt_at<="
+      "((status=? AND (attempts=0 OR next_attempt_at<="
           + SqlDialect.CURRENT_TIMESTAMP_MICROS
-          + ")) OR (status='PUBLISHING' AND lease_until<"
+          + ")) OR (status=? AND lease_until<"
           + SqlDialect.CURRENT_TIMESTAMP_MICROS
           + "))";
 
@@ -96,17 +114,20 @@ public class AlertOutbox {
                         row.getTimestamp("created_at").toInstant(),
                         "alert-service",
                         row.getString("trace_id"))),
+            OutboxStatus.PENDING.name(),
+            OutboxStatus.PUBLISHING.name(),
             limit);
     long selectedNanos = System.nanoTime() - selectionStarted;
     if (rows.isEmpty()) return new Wave(List.of(), Instant.EPOCH, selectedNanos);
     String token = UUID.randomUUID().toString();
     Instant leaseUntil = Instant.now().plusSeconds(messaging.leaseSeconds());
     var params = new ArrayList<Object>();
+    params.add(OutboxStatus.PUBLISHING.name());
     params.add(token);
     params.add(Timestamp.from(leaseUntil));
     for (var row : rows) params.add(row.id());
     jdbc.update(
-        "UPDATE outbox_event SET status='PUBLISHING',claim_token=?,lease_until=?,"
+        "UPDATE outbox_event SET status=?,claim_token=?,lease_until=?,"
             + "send_attempts=send_attempts+1 WHERE id IN ("
             + String.join(",", Collections.nCopies(rows.size(), "?"))
             + ")",
@@ -119,9 +140,11 @@ public class AlertOutbox {
 
   public int writePublished(Claimed claimed) {
     return jdbc.update(
-        "UPDATE outbox_event SET status='PUBLISHED',published_at=?,last_error=NULL,claim_token=NULL,lease_until=NULL WHERE id=? AND status='PUBLISHING' AND claim_token=?",
+        "UPDATE outbox_event SET status=?,published_at=?,last_error=NULL,claim_token=NULL,lease_until=NULL WHERE id=? AND status=? AND claim_token=?",
+        OutboxStatus.PUBLISHED.name(),
         Timestamp.from(Instant.now()),
         claimed.id(),
+        OutboxStatus.PUBLISHING.name(),
         claimed.token());
   }
 
@@ -131,11 +154,11 @@ public class AlertOutbox {
           """
           SELECT COUNT(CASE WHEN ready THEN 1 END),
                  COALESCE(%s/1000,0),
-                 COUNT(CASE WHEN NOT ready AND status='PENDING' THEN 1 END),
-                 COUNT(CASE WHEN COALESCE(ready,FALSE)=FALSE AND status='PUBLISHING' THEN 1 END)
+                 COUNT(CASE WHEN NOT ready AND status=? THEN 1 END),
+                 COUNT(CASE WHEN COALESCE(ready,FALSE)=FALSE AND status=? THEN 1 END)
           FROM (SELECT status,created_at,
              %s ready
-             FROM outbox_event WHERE status IN ('PENDING','PUBLISHING')) candidates
+             FROM outbox_event WHERE status IN (?,?)) candidates
           """
               .formatted(
                   SqlDialect.elapsedMicros(
@@ -143,7 +166,13 @@ public class AlertOutbox {
                       SqlDialect.CURRENT_TIMESTAMP_MICROS),
                   READY),
           (row, index) ->
-              row.getLong(1) + "," + row.getLong(2) + "," + row.getLong(3) + "," + row.getLong(4));
+              row.getLong(1) + "," + row.getLong(2) + "," + row.getLong(3) + "," + row.getLong(4),
+          OutboxStatus.PENDING.name(),
+          OutboxStatus.PUBLISHING.name(),
+          OutboxStatus.PENDING.name(),
+          OutboxStatus.PUBLISHING.name(),
+          OutboxStatus.PENDING.name(),
+          OutboxStatus.PUBLISHING.name());
     } catch (org.springframework.dao.DataAccessException failure) {
       return "-1,-1,-1,-1";
     }
@@ -170,7 +199,8 @@ public class AlertOutbox {
     if (!pending && !expired) return null;
     String token = UUID.randomUUID().toString();
     jdbc.update(
-        "UPDATE outbox_event SET status='PUBLISHING',claim_token=?,lease_until=?,send_attempts=send_attempts+1 WHERE id=?",
+        "UPDATE outbox_event SET status=?,claim_token=?,lease_until=?,send_attempts=send_attempts+1 WHERE id=?",
+        OutboxStatus.PUBLISHING.name(),
         token,
         Timestamp.from(now.plusSeconds(messaging.leaseSeconds())),
         id);
@@ -194,18 +224,20 @@ public class AlertOutbox {
         tx -> {
           var rows =
               jdbc.queryForList(
-                  "SELECT attempts FROM outbox_event WHERE id=? AND status='PUBLISHING' AND claim_token=? FOR UPDATE",
+                  "SELECT attempts FROM outbox_event WHERE id=? AND status=? AND claim_token=? FOR UPDATE",
                   claimed.id(),
+                  OutboxStatus.PUBLISHING.name(),
                   claimed.token());
           if (rows.isEmpty()) return;
           int attempts = ((Number) rows.getFirst().get("attempts")).intValue() + 1;
           jdbc.update(
-              "UPDATE outbox_event SET attempts=?,status=?,next_attempt_at=?,last_error=?,claim_token=NULL,lease_until=NULL WHERE id=? AND claim_token=?",
+              "UPDATE outbox_event SET attempts=?,status=?,next_attempt_at=?,last_error=?,claim_token=NULL,lease_until=NULL WHERE id=? AND status=? AND claim_token=?",
               attempts,
               OutboxStatus.afterFailure(attempts, messaging.maxAttempts()).name(),
               Timestamp.from(Instant.now().plusSeconds(Math.min(60, 1L << attempts))),
               error.getClass().getSimpleName(),
               claimed.id(),
+              OutboxStatus.PUBLISHING.name(),
               claimed.token());
         });
   }
@@ -219,9 +251,11 @@ public class AlertOutbox {
     if (!OutboxStatus.DLQ.matches(rows.getFirst()))
       throw new BusinessException(409, "REPLAY_NOT_ALLOWED", "仅发布死信允许重放");
     jdbc.update(
-        "UPDATE outbox_event SET status='PENDING',attempts=0,next_attempt_at=?,last_error=NULL,claim_token=NULL,lease_until=NULL WHERE id=?",
+        "UPDATE outbox_event SET status=?,attempts=0,next_attempt_at=?,last_error=NULL,claim_token=NULL,lease_until=NULL WHERE id=? AND status=?",
+        OutboxStatus.PENDING.name(),
         Timestamp.from(Instant.now()),
-        id);
+        id,
+        OutboxStatus.DLQ.name());
   }
 
   public record Outbox(
@@ -352,14 +386,18 @@ public class AlertOutbox {
   BacklogSample sampleBacklog(OutboxMetrics.Queue queue) {
     String sql =
         switch (queue) {
-          case ALERT ->
-              "SELECT COUNT(*), MIN(created_at) FROM outbox_event WHERE status IN ('PENDING','PUBLISHING')";
+          case ALERT -> "SELECT COUNT(*), MIN(created_at) FROM outbox_event WHERE status IN (?,?)";
           case TICKET ->
-              "SELECT COUNT(*), MIN(created_at) FROM ticket_outbox WHERE status IN ('NEW','PENDING','PUBLISHING')";
+              "SELECT COUNT(*), MIN(created_at) FROM ticket_outbox WHERE status IN (?,?,?)";
         };
     return jdbc.query(
         connection -> {
           var query = connection.prepareStatement(sql);
+          int parameter = 1;
+          if (queue == OutboxMetrics.Queue.TICKET)
+            query.setString(parameter++, OutboxStatus.NEW.name());
+          query.setString(parameter++, OutboxStatus.PENDING.name());
+          query.setString(parameter, OutboxStatus.PUBLISHING.name());
           org.springframework.jdbc.datasource.DataSourceUtils.applyTimeout(
               query, jdbc.getDataSource(), 3);
           return query;

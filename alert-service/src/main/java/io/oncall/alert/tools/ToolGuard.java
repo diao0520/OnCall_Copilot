@@ -1,13 +1,29 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.tools;
 
-import io.oncall.alert.ScopeAccess;
+import io.oncall.alert.security.ScopeAccess;
+import io.oncall.alert.platform.ApplicationNameProperties;
+import io.oncall.alert.platform.ServerPortProperties;
 import io.oncall.alert.tools.ToolModels.*;
 import io.oncall.common.BusinessException;
 import java.net.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
@@ -28,17 +44,16 @@ public class ToolGuard {
 
   public ToolGuard(
       ScopeAccess access,
-      @Value("${oncall.tools.allowed-hosts:}") String hosts,
-      @Value("${spring.application.name:oncall-alert-service}") String service,
-      @Value("${oncall.tools.self-environment:dev}") String environment,
-      @Value("${server.port:8080}") int port) {
+      ToolsProperties properties,
+      ApplicationNameProperties application,
+      ServerPortProperties server) {
     this.access = access;
     this.hosts = new HashSet<>();
-    for (String host : hosts.split(","))
+    for (String host : properties.allowedHosts().split(","))
       if (!host.isBlank()) this.hosts.add(host.trim().toLowerCase(Locale.ROOT));
-    selfService = service;
-    selfEnvironment = environment;
-    selfPort = port;
+    selfService = application.name();
+    selfEnvironment = properties.selfEnvironment();
+    selfPort = server.port();
   }
 
   public void validate(ServiceTarget target, ToolRequest request, Authentication auth) {

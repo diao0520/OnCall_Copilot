@@ -1,24 +1,41 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.diagnosis;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.oncall.alert.diagnosis.DiagnosisGraphStatus.Checkpoint;
+import io.oncall.alert.diagnosis.DiagnosisGraphStatus.StepState;
+import io.oncall.alert.tools.ToolsProperties;
 import java.time.Instant;
 import java.util.*;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Persistent checkpoints for the existing read-only pipeline, not an adaptive agent graph. */
 @Service
 public class DiagnosisGraphService {
+  static final String APPROVAL_NODE = "APPROVAL_GATE";
   public static final String VERSION = "readonly-checkpoints-v1";
   public static final String ADAPTIVE_VERSION = "readonly-adaptive-v1";
 
-  @Value("${oncall.diagnosis.graph.adaptive-enabled:false}")
-  private boolean adaptiveEnabled;
-
-  @Value("${oncall.tools.enabled:false}")
-  private boolean toolsEnabled;
+  private final DiagnosisProperties properties;
+  private final ToolsProperties toolsProperties;
 
   public static final List<String> TOOLS =
       List.of("query_metrics", "query_traces", "search_logs", "health_check", "get_deployment");
@@ -30,6 +47,7 @@ public class DiagnosisGraphService {
           "RUN_TOOLS",
           "PLAN",
           "SUMMARIZE",
+          APPROVAL_NODE,
           "FINALIZE");
   private final DiagnosisRepository repository;
   private final DiagnosisService sessions;
@@ -69,26 +87,17 @@ public class DiagnosisGraphService {
       DiagnosisRepository repository,
       DiagnosisService sessions,
       PlatformTransactionManager manager,
-      @Value("${oncall.diagnosis.graph.max-tools:8}") int maxTools,
-      @Value("${oncall.diagnosis.graph.max-models:3}") int maxModels,
-      @Value("${oncall.diagnosis.graph.max-steps:8}") int maxSteps,
-      @Value("${oncall.diagnosis.graph.deadline-seconds:180}") int deadlineSeconds) {
-    if (maxTools < 1
-        || maxTools > 8
-        || maxModels < 1
-        || maxModels > 3
-        || maxSteps < 1
-        || maxSteps > 8
-        || deadlineSeconds < 1
-        || deadlineSeconds > 180)
-      throw new IllegalArgumentException("Invalid diagnosis graph budget");
+      DiagnosisProperties properties,
+      ToolsProperties toolsProperties) {
     this.repository = repository;
     this.sessions = sessions;
     this.tx = new TransactionTemplate(manager);
-    this.maxTools = maxTools;
-    this.maxModels = maxModels;
-    this.maxSteps = maxSteps;
-    this.deadlineSeconds = deadlineSeconds;
+    this.properties = properties;
+    this.toolsProperties = toolsProperties;
+    this.maxTools = properties.graph().maxTools();
+    this.maxModels = properties.graph().maxModels();
+    this.maxSteps = properties.graph().maxSteps();
+    this.deadlineSeconds = properties.graph().deadlineSeconds();
   }
 
   /** Caller must first authorize the diagnosis session. This view never includes model output. */
@@ -100,7 +109,7 @@ public class DiagnosisGraphService {
     return new GraphView(
         row.graphVersion(),
         row.node(),
-        row.status(),
+        row.status().name(),
         row.fencingToken(),
         row.toolReserved(),
         row.modelReserved(),
@@ -115,6 +124,59 @@ public class DiagnosisGraphService {
         stopReason(plan));
   }
 
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void lockApprovalWorkflow() {
+    sessions.lock();
+  }
+
+  public boolean isApprovalForSession(String sessionId, String approvalId) {
+    return sessionId != null && repository.isApprovalForSession(sessionId, approvalId);
+  }
+
+  public String waitingApproval(String id) {
+    var pending = repository.approvalPause(id);
+    return pending == null ? null : pending.approvalId();
+  }
+
+  public List<String> waitingApprovals() {
+    return repository.waitingApprovals();
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void pauseForApproval(
+      String id,
+      String token,
+      String approvalId,
+      DiagnosisStatus outcome,
+      JsonNode report,
+      String code) {
+    if (!begin(id, token, APPROVAL_NODE, 0, 0, 0)) throw error("DIAGNOSIS_GRAPH_STALE_APPROVAL");
+    repository.pauseForApproval(
+        id, token, approvalId, outcome, sessions.json(report), code, Instant.now());
+    sessions.event(id, DiagnosisStatus.WAITING_APPROVAL.name(), APPROVAL_NODE);
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void resolveApproval(String id, String approvalId, String decisionCode) {
+    if (id == null) return;
+    var pause = repository.approvalPause(id);
+    if (pause == null || !approvalId.equals(pause.approvalId())) return;
+    // 人工等待没有工作租约，恢复只推进已持久化的节点，不重放模型或工具。
+    if (decisionCode == null) {
+      repository.resumeApproval(id, approvalId);
+      sessions.event(id, DiagnosisStatus.RUNNING.name(), APPROVAL_NODE);
+    }
+    var outcome =
+        decisionCode == null
+            ? pause.outcome()
+            : "APPROVAL_CANCELLED".equals(decisionCode)
+                ? DiagnosisStatus.CANCELLED
+                : DiagnosisStatus.PARTIAL;
+    String code = decisionCode == null ? sessions.row(id).errorCode() : decisionCode;
+    repository.finishApproval(id, outcome, code, decisionCode == null, Instant.now());
+    sessions.event(id, outcome.name(), outcome.name());
+  }
+
   public void beginClaim(String id, String token) {
     tx.executeWithoutResult(
         t -> {
@@ -125,7 +187,9 @@ public class DiagnosisGraphService {
           if (row == null) {
             repository.initializeCheckpoint(
                 id,
-                adaptiveEnabled && toolsEnabled ? ADAPTIVE_VERSION : VERSION,
+                properties.graph().adaptiveEnabled() && toolsProperties.enabled()
+                    ? ADAPTIVE_VERSION
+                    : VERSION,
                 token,
                 maxTools,
                 maxModels,
@@ -135,6 +199,7 @@ public class DiagnosisGraphService {
           } else {
             if (!supported(row.graphVersion())) throw error("DIAGNOSIS_GRAPH_VERSION_CHANGED");
             if (!row.deadlineAt().isAfter(now)) throw error("DIAGNOSIS_GRAPH_DEADLINE_EXCEEDED");
+            if (!row.status().allows(Checkpoint.READY)) throw error("DIAGNOSIS_GRAPH_STALE_CLAIM");
             repository.reclaimCheckpoint(id, token, now);
           }
         });
@@ -163,10 +228,12 @@ public class DiagnosisGraphService {
                   || row.stepCount() + steps > row.maxSteps())
                 throw error("DIAGNOSIS_GRAPH_BUDGET_EXHAUSTED");
               if (repository.hasRunningStep(id)) throw error("DIAGNOSIS_GRAPH_NODE_RUNNING");
+              if (!row.status().allows(Checkpoint.RUNNING))
+                throw error("DIAGNOSIS_GRAPH_STALE_CLAIM");
               int attempt = repository.nextAttempt(id, node);
               repository.startStep(id, node, attempt, row.fencingToken(), now);
               repository.reserveStep(id, node, tools, models, steps, now);
-              sessions.event(id, repository.sessionStatus(id), eventStage(node, "STARTED"));
+              sessions.event(id, repository.sessionStatus(id).name(), eventStage(node, "STARTED"));
               return true;
             }));
   }
@@ -184,6 +251,8 @@ public class DiagnosisGraphService {
               var row = checkpoint(id, token);
               Instant now = Instant.now();
               if (!row.deadlineAt().isAfter(now)) throw error("DIAGNOSIS_GRAPH_DEADLINE_EXCEEDED");
+              if (!row.status().allows(Checkpoint.READY))
+                throw error("DIAGNOSIS_GRAPH_STALE_CLAIM");
               int changed = repository.finishStep(id, node, row.fencingToken(), now);
               if (changed != 1) throw error("DIAGNOSIS_GRAPH_STALE_CLAIM");
               repository.saveStepOutput(
@@ -191,7 +260,8 @@ public class DiagnosisGraphService {
                   output == null || "PLAN".equals(node) ? null : sessions.json(output),
                   "PLAN".equals(node) && output != null ? sessions.json(output) : null,
                   now);
-              sessions.event(id, repository.sessionStatus(id), eventStage(node, "COMPLETED"));
+              sessions.event(
+                  id, repository.sessionStatus(id).name(), eventStage(node, "COMPLETED"));
               return true;
             }));
   }
@@ -207,33 +277,47 @@ public class DiagnosisGraphService {
             t -> {
               sessions.lock();
               var row = repository.findLockedCheckpoint(id);
-              if (row == null) return false;
+              if (row == null || !row.status().allows(Checkpoint.FAILED)) return false;
               int changed = repository.interruptRunningStep(id, Instant.now());
               boolean ready =
                   changed == 0
                       && supported(row.graphVersion())
                       && row.deadlineAt().isAfter(Instant.now())
-                      && !DiagnosisService.TERMINAL.contains(row.status());
+                      && row.status().allows(Checkpoint.READY);
               repository.recordRecoveryStatus(id, ready, Instant.now());
               return ready;
             }));
   }
 
-  public void finish(String id, String token, String status, String code) {
-    if (!DiagnosisService.TERMINAL.contains(status))
-      throw new IllegalArgumentException("Invalid graph terminal state");
+  void closeRunningStepForPartial(String id, String token, String code) {
     tx.executeWithoutResult(
         t -> {
           sessions.lock();
-          var claim = repository.lockGraphClaim(id);
-          if (claim == null || !token.equals(claim.token())) return;
+          requireSession(id, token);
+          var row = checkpoint(id, token);
+          if (row.status() != Checkpoint.RUNNING) return;
+          var now = Instant.now();
+          repository.finishRunningSteps(id, StepState.FAILED, code, row.fencingToken(), now);
+          repository.recordRecoveryStatus(id, true, now);
+        });
+  }
+
+  void finish(String id, String token, DiagnosisStatus status, String code) {
+    var target = Checkpoint.finished(status);
+    tx.executeWithoutResult(
+        t -> {
+          sessions.lock();
+          var claim = repository.findLockedCheckpoint(id);
+          if (claim == null
+              || !Objects.equals(token, claim.claimToken())
+              || !claim.status().allows(target)) return;
           repository.finishRunningSteps(
               id,
-              DiagnosisStatus.CANCELLED.name().equals(status) ? "CANCELLED" : "FAILED",
+              target == Checkpoint.CANCELLED ? StepState.CANCELLED : StepState.FAILED,
               code,
               claim.fencingToken(),
               Instant.now());
-          repository.finishCheckpoint(id, token, status, Instant.now());
+          repository.finishCheckpoint(id, token, target, Instant.now());
         });
   }
 

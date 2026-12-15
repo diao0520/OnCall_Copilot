@@ -1,7 +1,22 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.messaging;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.oncall.alert.TraceContext;
+import io.oncall.alert.platform.TraceContext;
 import io.oncall.alert.platform.WorkerConnectionScope;
 import io.oncall.alert.platform.WorkerSchedulers;
 import java.util.Collections;
@@ -53,19 +68,17 @@ public class RocketMqTransport implements MessageTransport, TicketEventPublisher
       MessagingProperties properties,
       MessageConsumer handler,
       ObjectMapper mapper,
-      @Value("${oncall.ticket-outbox.topic:oncall-ticket-event}") String ticketTopic,
-      @Value("${oncall.messaging.consume-threads-min:1}") int consumeThreadsMin,
-      @Value("${oncall.messaging.consume-threads-max:4}") int consumeThreadsMax) {
-    if (consumeThreadsMin < 1 || consumeThreadsMax < consumeThreadsMin || consumeThreadsMax > 32)
-      throw new IllegalArgumentException("RocketMQ 消费线程配置无效");
+      @Value("${oncall.ticket-outbox.topic:oncall-ticket-event}") String ticketTopic) {
     this.properties = properties;
     this.handler = handler;
     this.mapper = mapper;
-    if (!ticketTopic.matches("[A-Za-z0-9_-]{1,100}") || ticketTopic.equals(properties.topic()))
+    if (ticketTopic == null || !ticketTopic.matches("[A-Za-z0-9_-]{1,100}"))
+      throw new IllegalArgumentException("Invalid ticket outbox topic");
+    if (ticketTopic.equals(properties.topic()))
       throw new IllegalArgumentException("工单 Topic 必须有效且与告警 Topic 不同");
     this.ticketTopic = ticketTopic;
-    this.consumeThreadsMin = consumeThreadsMin;
-    this.consumeThreadsMax = consumeThreadsMax;
+    this.consumeThreadsMin = properties.consumeThreadsMin();
+    this.consumeThreadsMax = properties.consumeThreadsMax();
   }
 
   private synchronized DefaultMQProducer producer() throws Exception {

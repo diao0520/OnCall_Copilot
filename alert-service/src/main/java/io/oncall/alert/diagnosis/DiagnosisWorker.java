@@ -1,5 +1,22 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.diagnosis;
 
+import io.oncall.alert.security.ManagedIdentity;
+import io.oncall.alert.incident.IncidentRepository;
 import static io.oncall.alert.diagnosis.DiagnosisModels.*;
 
 import com.fasterxml.jackson.databind.*;
@@ -21,7 +38,6 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 import org.slf4j.*;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -46,6 +62,7 @@ public class DiagnosisWorker {
   private final ToolEvidenceService tools;
   private final DiagnosisReportParser reportParser;
   private final DiagnosisGraphService graph;
+  private final DiagnosisApprovalGateway approvals;
   private final ScheduledExecutorService heartbeat =
       Executors.newSingleThreadScheduledExecutor(
           r -> {
@@ -68,8 +85,9 @@ public class DiagnosisWorker {
       ToolEvidenceService tools,
       DiagnosisReportParser reportParser,
       DiagnosisGraphService graph,
+      DiagnosisApprovalGateway approvals,
       PlatformTransactionManager manager,
-      @Value("${oncall.diagnosis.worker-enabled:true}") boolean enabled) {
+      DiagnosisProperties properties) {
     this.repository = repository;
     this.service = service;
     this.incidents = incidents;
@@ -80,8 +98,9 @@ public class DiagnosisWorker {
     this.tools = tools;
     this.reportParser = reportParser;
     this.graph = graph;
+    this.approvals = approvals;
     this.tx = new TransactionTemplate(manager);
-    this.enabled = enabled;
+    this.enabled = properties.workerEnabled();
   }
 
   @Scheduled(
@@ -90,6 +109,7 @@ public class DiagnosisWorker {
   public void scheduled() {
     if (enabled)
       try {
+        approvals.expireWaiting();
         dispatch();
       } catch (Exception ex) {
         LOG.warn("诊断队列调度失败 type={}", ex.getClass().getSimpleName());
@@ -112,7 +132,7 @@ public class DiagnosisWorker {
           t -> {
             service.lock();
             var row = service.row(claim.id());
-            if (DiagnosisService.TERMINAL.contains(row.status()))
+            if (row.status().isTerminal())
               graph.finish(claim.id(), claim.token(), row.status(), row.errorCode());
             repository.releaseDispatch(claim.id(), claim.token());
           });
@@ -158,7 +178,7 @@ public class DiagnosisWorker {
       if (code == null) break;
       repository.failIncompatibleSession(candidate, code, now);
       String previousToken = repository.graphClaimToken(candidate);
-      graph.finish(candidate, previousToken, DiagnosisStatus.FAILED.name(), code);
+      graph.finish(candidate, previousToken, DiagnosisStatus.FAILED, code);
       service.event(candidate, DiagnosisStatus.FAILED.name(), DiagnosisStatus.FAILED.name());
       queued = repository.oldestQueuedSessions();
     }
@@ -181,7 +201,7 @@ public class DiagnosisWorker {
         || !user.isAccountNonLocked()
         || !user.isCredentialsNonExpired())
       throw DiagnosisService.error(403, "DIAGNOSIS_PERMISSION_REVOKED");
-    if (users instanceof io.oncall.alert.management.ManagedIdentity managed
+    if (users instanceof io.oncall.alert.security.ManagedIdentity managed
         && !managed.permissions(username).contains("diagnosis:run"))
       throw DiagnosisService.error(403, "DIAGNOSIS_PERMISSION_REVOKED");
     return UsernamePasswordAuthenticationToken.authenticated(
@@ -292,7 +312,7 @@ public class DiagnosisWorker {
       complete(claim, DiagnosisStatus.PARTIAL, manual, "DIAGNOSIS_KNOWLEDGE_INSUFFICIENT");
       return;
     }
-    if (!stage(claim, DiagnosisStatus.GENERATING)) return;
+    if (!beginGeneration(claim)) return;
     JsonNode report;
     boolean summarized = graph.completed(claim.id(), "SUMMARIZE");
     if (summarized) {
@@ -332,13 +352,26 @@ public class DiagnosisWorker {
     if (toolsPartial)
       ((com.fasterxml.jackson.databind.node.ArrayNode) report.path("limitations"))
           .add("部分工具未配置、失败或仅提供当前快照，查询范围与缺失项见工具记录；不能视为已完成全部实时验证。");
-    complete(
-        claim,
-        insufficient || toolsPartial ? DiagnosisStatus.PARTIAL : DiagnosisStatus.COMPLETED,
-        report,
+    DiagnosisStatus outcome =
+        insufficient || toolsPartial ? DiagnosisStatus.PARTIAL : DiagnosisStatus.COMPLETED;
+    String code =
         insufficient
             ? "DIAGNOSIS_EVIDENCE_INSUFFICIENT"
-            : toolsPartial ? "DIAGNOSIS_TOOLS_PARTIAL" : null);
+            : toolsPartial ? "DIAGNOSIS_TOOLS_PARTIAL" : null;
+    if (row.approvalAssigneeId() != null && !report.path("troubleshootingSteps").isEmpty()) {
+      approvals.request(
+          claim.id(),
+          claim.token(),
+          claim.incidentId(),
+          incident.path("version").asLong(),
+          row.approvalAssigneeId(),
+          report,
+          outcome,
+          code,
+          auth);
+      return;
+    }
+    complete(claim, outcome, report, code);
   }
 
   private List<Evidence> collectAdaptive(Claim claim, List<KnowledgeSearch.Hit> knowledge) {
@@ -492,14 +525,14 @@ public class DiagnosisWorker {
             }));
   }
 
-  private boolean stage(Claim claim, DiagnosisStatus status) {
-    String stage = status.name();
+  private boolean beginGeneration(Claim claim) {
+    String stage = DiagnosisStatus.GENERATING.name();
     return Boolean.TRUE.equals(
         tx.execute(
             t -> {
               service.lock();
               if (!active(claim)) return false;
-              int changed = repository.updateStage(claim.id(), claim.token(), stage);
+              int changed = repository.beginGeneration(claim.id(), claim.token());
               if (changed == 1) service.event(claim.id(), stage, stage);
               return changed == 1;
             }));
@@ -515,9 +548,9 @@ public class DiagnosisWorker {
           checkpoint(claim, "FINALIZE");
           int changed =
               repository.completeSession(
-                  claim.id(), claim.token(), status, service.json(report), code, Instant.now());
+                  claim.id(), claim.token(), outcome, service.json(report), code, Instant.now());
           if (changed == 1) {
-            graph.finish(claim.id(), claim.token(), status, code);
+            graph.finish(claim.id(), claim.token(), outcome, code);
             service.event(claim.id(), status, status);
           }
         });
@@ -601,7 +634,7 @@ public class DiagnosisWorker {
                     mapper.valueToTree(live.stream().map(Evidence::evidenceId).toList()));
                 report.set("toolSources", reportParser.toolSources(live));
               }
-              graph.finish(claim.id(), claim.token(), DiagnosisStatus.PARTIAL.name(), code);
+              graph.closeRunningStepForPartial(claim.id(), claim.token(), code);
               complete(claim, DiagnosisStatus.PARTIAL, report, code);
               tools.finishRunning(claim.id(), "FAILED", "TOOL_SESSION_FAILED");
               return true;

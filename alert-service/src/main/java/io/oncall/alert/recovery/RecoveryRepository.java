@@ -1,8 +1,23 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.recovery;
 
+import io.oncall.alert.incident.IncidentView;
 import static io.oncall.alert.recovery.RecoveryModels.*;
 
-import io.oncall.alert.IncidentView;
 import io.oncall.common.BusinessException;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -307,10 +322,16 @@ class RecoveryRepository {
   String claimNext(Instant now) {
     jdbc.update(
         """
-        UPDATE recovery_check SET status='FAILED',result='UNKNOWN',error_code='RECOVERY_INTERRUPTED',
-          completed_at=:now,claim_token=NULL WHERE status=:running AND lease_until<:now
+        UPDATE recovery_check SET status=:failed,result='UNKNOWN',error_code='RECOVERY_INTERRUPTED',
+          completed_at=:now,claim_token=NULL,lease_until=NULL WHERE status=:running AND lease_until<:now
         """,
-        Map.of("running", RecoveryCheckStatus.RUNNING.name(), "now", stamp(now)));
+        Map.of(
+            "running",
+            RecoveryCheckStatus.RUNNING.sourceFor(RecoveryCheckStatus.FAILED),
+            "failed",
+            RecoveryCheckStatus.FAILED.name(),
+            "now",
+            stamp(now)));
     var ids =
         jdbc.queryForList(
             "SELECT id FROM recovery_check WHERE status=:queued ORDER BY created_at,id LIMIT 1",
@@ -318,23 +339,24 @@ class RecoveryRepository {
             String.class);
     if (ids.isEmpty()) return null;
     String id = ids.getFirst();
-    jdbc.update(
-        """
+    int claimed =
+        jdbc.update(
+            """
         UPDATE recovery_check SET status=:running,claim_token=:token,lease_until=:until
         WHERE id=:id AND status=:queued
         """,
-        Map.of(
-            "running",
-            RecoveryCheckStatus.RUNNING.name(),
-            "queued",
-            RecoveryCheckStatus.QUEUED.name(),
-            "token",
-            UUID.randomUUID().toString(),
-            "until",
-            stamp(Instant.now().plusSeconds(15)),
-            "id",
-            id));
-    return id;
+            Map.of(
+                "running",
+                RecoveryCheckStatus.RUNNING.name(),
+                "queued",
+                RecoveryCheckStatus.QUEUED.sourceFor(RecoveryCheckStatus.RUNNING),
+                "token",
+                UUID.randomUUID().toString(),
+                "until",
+                stamp(now.plusSeconds(15)),
+                "id",
+                id));
+    return claimed == 1 ? id : null;
   }
 
   void insertObservation(String id, Sample sample) {
@@ -360,22 +382,26 @@ class RecoveryRepository {
             sample.origin()));
   }
 
-  void complete(
+  boolean complete(
       String id, String token, Evaluation result, Instant now, Instant validUntil, String hash) {
-    jdbc.update(
-        """
+    return jdbc.update(
+            """
         UPDATE recovery_check SET status=:completed,result=:result,error_code=:code,completed_at=:now,
-        valid_until=:until,claim_token=NULL,lease_until=NULL,result_hash=:hash WHERE id=:id AND claim_token=:token
+        valid_until=:until,claim_token=NULL,lease_until=NULL,result_hash=:hash
+        WHERE id=:id AND claim_token=:token AND status=:running
         """,
-        new MapSqlParameterSource()
-            .addValue("completed", RecoveryCheckStatus.COMPLETED.name())
-            .addValue("result", result.result())
-            .addValue("code", result.code())
-            .addValue("now", stamp(now))
-            .addValue("until", validUntil == null ? null : stamp(validUntil))
-            .addValue("hash", hash)
-            .addValue("id", id)
-            .addValue("token", token));
+            new MapSqlParameterSource()
+                .addValue("completed", RecoveryCheckStatus.COMPLETED.name())
+                .addValue(
+                    "running", RecoveryCheckStatus.RUNNING.sourceFor(RecoveryCheckStatus.COMPLETED))
+                .addValue("result", result.result())
+                .addValue("code", result.code())
+                .addValue("now", stamp(now))
+                .addValue("until", validUntil == null ? null : stamp(validUntil))
+                .addValue("hash", hash)
+                .addValue("id", id)
+                .addValue("token", token))
+        == 1;
   }
 
   record OverrideRow(
@@ -413,6 +439,107 @@ class RecoveryRepository {
               row.getLong("incident_version"),
               row.getLong("firing_count"),
               row.getString("check_hash"));
+
+  private static final RowMapper<IncidentForceCloseService.Approval> FORCE_CLOSE_ROW =
+      (r, n) ->
+          new IncidentForceCloseService.Approval(
+              r.getString("id"),
+              r.getLong("incident_version"),
+              RecoveryOverrideStatus.valueOf(r.getString("status")),
+              r.getString("requester"),
+              r.getString("reviewer"),
+              r.getString("request_reason"),
+              r.getString("risk"),
+              r.getString("customer_impact"),
+              r.getString("review_reason"),
+              r.getTimestamp("created_at").toInstant(),
+              r.getTimestamp("expires_at").toInstant(),
+              r.getTimestamp("decided_at") == null
+                  ? null
+                  : r.getTimestamp("decided_at").toInstant());
+
+  List<IncidentForceCloseService.Approval> forceCloseRequests(String incidentId) {
+    return jdbc.query(
+        "SELECT * FROM incident_force_close_request WHERE incident_id=:incident ORDER BY created_at DESC,id DESC LIMIT 50",
+        Map.of("incident", incidentId),
+        FORCE_CLOSE_ROW);
+  }
+
+  IncidentForceCloseService.Approval forceCloseRequest(String incidentId, String id) {
+    var rows =
+        jdbc.query(
+            "SELECT * FROM incident_force_close_request WHERE incident_id=:incident AND id=:id",
+            Map.of("incident", incidentId, "id", id),
+            FORCE_CLOSE_ROW);
+    if (rows.isEmpty())
+      throw new BusinessException(404, "INCIDENT_FORCE_CLOSE_NOT_FOUND", "强制关闭申请不存在");
+    return rows.getFirst();
+  }
+
+  boolean hasPendingForceClose(String incidentId, Instant now) {
+    return jdbc.queryForObject(
+            """
+        SELECT COUNT(*) FROM incident_force_close_request
+        WHERE incident_id=:incident AND status=:pending AND expires_at>:now
+        """,
+            Map.of(
+                "incident",
+                incidentId,
+                "pending",
+                RecoveryOverrideStatus.PENDING.name(),
+                "now",
+                Timestamp.from(now)),
+            Integer.class)
+        > 0;
+  }
+
+  void insertForceCloseRequest(
+      String id,
+      IncidentView incident,
+      IncidentForceCloseService.Request request,
+      String requester,
+      Instant now,
+      Instant expires) {
+    jdbc.update(
+        """
+        INSERT INTO incident_force_close_request
+          (id,incident_id,incident_version,status,requester,request_reason,risk,customer_impact,created_at,expires_at)
+        VALUES (:id,:incident,:version,:status,:requester,:reason,:risk,:impact,:created,:expires)
+        """,
+        new MapSqlParameterSource("id", id)
+            .addValue("incident", incident.incidentId())
+            .addValue("version", incident.version())
+            .addValue("status", RecoveryOverrideStatus.PENDING.name())
+            .addValue("requester", requester)
+            .addValue("reason", request.reason().trim())
+            .addValue("risk", request.risk().trim())
+            .addValue("impact", request.customerImpact().trim())
+            .addValue("created", Timestamp.from(now))
+            .addValue("expires", Timestamp.from(expires)));
+  }
+
+  boolean decideForceClose(
+      String incident,
+      String id,
+      RecoveryOverrideStatus status,
+      String reviewer,
+      String reason,
+      Instant now) {
+    return jdbc.update(
+            """
+        UPDATE incident_force_close_request
+        SET status=:status,reviewer=:reviewer,review_reason=:reason,decided_at=:now
+        WHERE incident_id=:incident AND id=:id AND status=:pending AND expires_at>:now
+        """,
+            new MapSqlParameterSource("id", id)
+                .addValue("incident", incident)
+                .addValue("status", status.name())
+                .addValue("pending", RecoveryOverrideStatus.PENDING.name())
+                .addValue("reviewer", reviewer)
+                .addValue("reason", reason.trim())
+                .addValue("now", Timestamp.from(now)))
+        == 1;
+  }
 
   List<OverrideRow> overrides(String order) {
     return jdbc.query(

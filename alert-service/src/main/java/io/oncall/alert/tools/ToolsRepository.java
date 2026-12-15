@@ -1,5 +1,21 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.tools;
 
+import io.oncall.alert.platform.SqlDialect;
 import io.oncall.alert.tools.ToolModels.*;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -69,8 +85,9 @@ class ToolsRepository {
         INSERT INTO tool_target(id,service,environment,display_name,enabled,provider,metrics_url,
             traces_url,logs_url,health_url,external_service_name,log_label,version,updated_by,updated_at)
         VALUES(:id,:service,:environment,:displayName,:enabled,:provider,:metricsUrl,:tracesUrl,
-            :logsUrl,:healthUrl,:externalServiceName,:logLabel,0,:actor,CURRENT_TIMESTAMP)
-        """,
+            :logsUrl,:healthUrl,:externalServiceName,:logLabel,0,:actor,%s)
+        """
+            .formatted(SqlDialect.CURRENT_TIMESTAMP),
         targetParams(id, proposed, actor)
             .addValue("service", proposed.service())
             .addValue("environment", proposed.environment()));
@@ -82,8 +99,9 @@ class ToolsRepository {
         UPDATE tool_target SET display_name=:displayName,enabled=:enabled,provider=:provider,
             metrics_url=:metricsUrl,traces_url=:tracesUrl,logs_url=:logsUrl,health_url=:healthUrl,
             external_service_name=:externalServiceName,log_label=:logLabel,version=version+1,
-            updated_by=:actor,updated_at=CURRENT_TIMESTAMP WHERE id=:id
-        """,
+            updated_by=:actor,updated_at=%s WHERE id=:id
+        """
+            .formatted(SqlDialect.CURRENT_TIMESTAMP),
         targetParams(id, proposed, actor));
   }
 
@@ -114,28 +132,33 @@ class ToolsRepository {
       String payload,
       String sensitivity,
       Instant expiryAt) {
-    jdbc.getJdbcOperations()
-        .update(
-            "INSERT INTO tool_evidence(id,tool_call_id,session_id,incident_id,target_id,target_version,service,environment,source_type,origin,status,summary,observed_at,query_start_at,query_end_at,result_hash,observations_json,sensitivity,expiry_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            UUID.randomUUID().toString(),
-            callId,
-            sessionId,
-            incidentId,
-            target == null ? null : target.id(),
-            target == null ? 0 : target.version(),
-            request.service(),
-            request.environment(),
-            outcome.sourceType(),
-            outcome.origin(),
-            outcome.status(),
-            outcome.summary(),
-            Timestamp.from(observed),
-            Timestamp.from(request.from()),
-            Timestamp.from(request.to()),
-            hash,
-            payload,
-            sensitivity,
-            expiryAt == null ? null : Timestamp.from(expiryAt));
+    jdbc.update(
+        """
+        INSERT INTO tool_evidence(id,tool_call_id,session_id,incident_id,target_id,target_version,service,environment,
+          source_type,origin,status,summary,observed_at,query_start_at,query_end_at,result_hash,observations_json,sensitivity,expiry_at)
+        VALUES(:id,:callId,:sessionId,:incidentId,:targetId,:targetVersion,:service,:environment,
+          :sourceType,:origin,:status,:summary,:observed,:queryStart,:queryEnd,:hash,:payload,:sensitivity,:expires)
+        """,
+        new MapSqlParameterSource()
+            .addValue("id", UUID.randomUUID().toString())
+            .addValue("callId", callId)
+            .addValue("sessionId", sessionId)
+            .addValue("incidentId", incidentId)
+            .addValue("targetId", target == null ? null : target.id())
+            .addValue("targetVersion", target == null ? 0 : target.version())
+            .addValue("service", request.service())
+            .addValue("environment", request.environment())
+            .addValue("sourceType", outcome.sourceType())
+            .addValue("origin", outcome.origin())
+            .addValue("status", outcome.status())
+            .addValue("summary", outcome.summary())
+            .addValue("observed", Timestamp.from(observed))
+            .addValue("queryStart", Timestamp.from(request.from()))
+            .addValue("queryEnd", Timestamp.from(request.to()))
+            .addValue("hash", hash)
+            .addValue("payload", payload)
+            .addValue("sensitivity", sensitivity)
+            .addValue("expires", expiryAt == null ? null : Timestamp.from(expiryAt)));
   }
 
   void startCall(
@@ -146,75 +169,93 @@ class ToolsRepository {
       ServiceTarget target,
       ToolRequest request,
       Instant now) {
-    jdbc.getJdbcOperations()
-        .update(
-            "INSERT INTO tool_call(id,session_id,incident_id,requested_by,target_id,target_version,service,environment,tool_name,status,observations_json,query_start_at,query_end_at,started_at) VALUES(?,?,?,?,?,?,?,?,?,'RUNNING','[]',?,?,?)",
-            id,
-            sessionId,
-            incidentId,
-            user,
-            target == null ? null : target.id(),
-            target == null ? null : target.version(),
-            request.service(),
-            request.environment(),
-            request.tool(),
-            Timestamp.from(request.from()),
-            Timestamp.from(request.to()),
-            Timestamp.from(now));
+    jdbc.update(
+        """
+        INSERT INTO tool_call(id,session_id,incident_id,requested_by,target_id,target_version,service,environment,
+          tool_name,status,observations_json,query_start_at,query_end_at,started_at)
+        VALUES(:id,:sessionId,:incidentId,:requestedBy,:targetId,:targetVersion,:service,:environment,
+          :tool,:running,'[]',:queryStart,:queryEnd,:started)
+        """,
+        new MapSqlParameterSource()
+            .addValue("id", id)
+            .addValue("sessionId", sessionId)
+            .addValue("incidentId", incidentId)
+            .addValue("requestedBy", user)
+            .addValue("targetId", target == null ? null : target.id())
+            .addValue("targetVersion", target == null ? null : target.version())
+            .addValue("service", request.service())
+            .addValue("environment", request.environment())
+            .addValue("tool", request.tool())
+            .addValue("running", ToolCallStatus.RUNNING.name())
+            .addValue("queryStart", Timestamp.from(request.from()))
+            .addValue("queryEnd", Timestamp.from(request.to()))
+            .addValue("started", Timestamp.from(now)));
   }
 
-  void finishCall(
+  boolean finishCall(
       String callId, ToolOutcome value, String observations, Instant now, long duration) {
-    jdbc.getJdbcOperations()
-        .update(
-            "UPDATE tool_call SET status=?,error_code=?,source_type=?,origin=?,summary=?,observations_json=?,completed_at=?,duration_ms=? WHERE id=?",
-            value.status(),
-            value.code(),
-            value.sourceType(),
-            value.origin(),
-            value.summary(),
-            observations,
-            Timestamp.from(now),
-            duration,
-            callId);
+    var status = ToolCallStatus.valueOf(value.status());
+    ToolCallStatus.RUNNING.requireTransitionTo(status);
+    return jdbc.update(
+            """
+        UPDATE tool_call SET status=:status,error_code=:code,source_type=:sourceType,origin=:origin,
+          summary=:summary,observations_json=:observations,completed_at=:completed,duration_ms=:duration
+          WHERE id=:id AND status=:running
+        """,
+            new MapSqlParameterSource()
+                .addValue("status", status.name())
+                .addValue("running", ToolCallStatus.RUNNING.name())
+                .addValue("code", value.code())
+                .addValue("sourceType", value.sourceType())
+                .addValue("origin", value.origin())
+                .addValue("summary", value.summary())
+                .addValue("observations", observations)
+                .addValue("completed", Timestamp.from(now))
+                .addValue("duration", duration)
+                .addValue("id", callId))
+        == 1;
   }
 
-  void stopRunningCall(String id, String status, String code, Instant now, long duration) {
-    jdbc.getJdbcOperations()
-        .update(
-            "UPDATE tool_call SET status=?,error_code=?,summary='工具会话已终止，未使用未完成观测',observations_json='[]',completed_at=?,duration_ms=? WHERE id=? AND status='RUNNING'",
-            status,
-            code,
-            Timestamp.from(now),
-            duration,
-            id);
+  void stopRunningCall(String id, ToolCallStatus status, String code, Instant now, long duration) {
+    ToolCallStatus.RUNNING.requireTransitionTo(status);
+    jdbc.update(
+        """
+        UPDATE tool_call SET status=:status,error_code=:code,
+          summary='工具会话已终止，未使用未完成观测',observations_json='[]',completed_at=:completed,duration_ms=:duration
+        WHERE id=:id AND status=:running
+        """,
+        new MapSqlParameterSource()
+            .addValue("status", status.name())
+            .addValue("running", ToolCallStatus.RUNNING.name())
+            .addValue("code", code)
+            .addValue("completed", Timestamp.from(now))
+            .addValue("duration", duration)
+            .addValue("id", id));
   }
 
   void setCallStartedAt(String callId, Instant started) {
-    jdbc.getJdbcOperations()
-        .update("UPDATE tool_call SET started_at=? WHERE id=?", Timestamp.from(started), callId);
-  }
-
-  void cancelKnowledgeCall(String callId, Instant completedAt, long duration) {
-    jdbc.getJdbcOperations()
-        .update(
-            "UPDATE tool_call SET status='CANCELLED',error_code='TOOL_CANCELLED',completed_at=?,duration_ms=? WHERE id=?",
-            Timestamp.from(completedAt),
-            duration,
-            callId);
+    jdbc.update(
+        "UPDATE tool_call SET started_at=:started WHERE id=:id",
+        Map.of("started", Timestamp.from(started), "id", callId));
   }
 
   void finishKnowledgeCall(
       String callId, boolean empty, Instant completedAt, long retrievalDuration) {
-    jdbc.getJdbcOperations()
-        .update(
-            "UPDATE tool_call SET status=?,error_code=?,source_type='KB_REFERENCE',origin='REAL_LOCAL',summary=?,observations_json='[]',completed_at=?,duration_ms=? WHERE id=?",
-            empty ? "NOT_CONFIGURED" : "SUCCESS",
-            empty ? "NOT_CONFIGURED" : "OK",
-            empty ? "没有已发布的授权知识" : "已记录授权知识引用",
-            Timestamp.from(completedAt),
-            retrievalDuration,
-            callId);
+    jdbc.update(
+        """
+        UPDATE tool_call SET status=:status,error_code=:code,source_type='KB_REFERENCE',origin='REAL_LOCAL',
+          summary=:summary,observations_json='[]',completed_at=:completed,duration_ms=:duration
+          WHERE id=:id AND status=:running
+        """,
+        new MapSqlParameterSource()
+            .addValue(
+                "status", (empty ? ToolCallStatus.NOT_CONFIGURED : ToolCallStatus.SUCCESS).name())
+            .addValue("running", ToolCallStatus.RUNNING.name())
+            .addValue("code", empty ? "NOT_CONFIGURED" : "OK")
+            .addValue("summary", empty ? "没有已发布的授权知识" : "已记录授权知识引用")
+            .addValue("completed", Timestamp.from(completedAt))
+            .addValue("duration", retrievalDuration)
+            .addValue("id", callId));
   }
 
   record CallRow(
@@ -347,8 +388,8 @@ class ToolsRepository {
 
   List<RunningCall> lockRunningCalls(String sessionId) {
     return jdbc.query(
-        "SELECT id,started_at FROM tool_call WHERE session_id=:id AND status='RUNNING' FOR UPDATE",
-        Map.of("id", sessionId),
+        "SELECT id,started_at FROM tool_call WHERE session_id=:id AND status=:running FOR UPDATE",
+        Map.of("id", sessionId, "running", ToolCallStatus.RUNNING.name()),
         (row, index) -> new RunningCall(row.getString("id"), instant(row, "started_at")));
   }
 

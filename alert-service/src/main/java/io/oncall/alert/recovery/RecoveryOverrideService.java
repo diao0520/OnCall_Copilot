@@ -1,9 +1,25 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.recovery;
 
+import io.oncall.alert.policy.DependencyRules;
 import static io.oncall.alert.recovery.RecoveryService.*;
 
-import io.oncall.alert.Digests;
-import io.oncall.alert.incident.IncidentStatus;
+import io.oncall.alert.platform.Digests;
+import io.oncall.alert.incident.IncidentStatus.Transition;
 import io.oncall.alert.recovery.RecoveryRepository.OverrideRow;
 import io.oncall.alert.tickets.TicketOutbox;
 import io.oncall.alert.tickets.WorkOrderRecoveryWrites;
@@ -139,8 +155,8 @@ public class RecoveryOverrideService {
                 auth.getName(),
                 body.reason());
             recovery.incidents.recordRecoveryOutcome(
-                incidentId,
-                IncidentStatus.CLOSED,
+                incident,
+                Transition.RECOVERY_OVERRIDE,
                 stamp(row.resolvedAt()),
                 stamp(now),
                 row.customerImpact());
@@ -200,7 +216,7 @@ public class RecoveryOverrideService {
   private void requireEligible(
       String orderId, String incidentId, String orderStatus, String incidentStatus) {
     if (!WorkOrderStatus.RecoveryTransition.MANUAL_OVERRIDE.allows(orderStatus)
-        || !IncidentStatus.MITIGATED.name().equals(incidentStatus))
+        || !Transition.RECOVERY_OVERRIDE.allows(incidentStatus))
       throw error("RECOVERY_OVERRIDE_NOT_ELIGIBLE");
     if (recovery.workOrderQueries.hasOtherOpenOrders(incidentId, orderId))
       throw error("RECOVERY_ACTIVE_WORK_ORDERS");

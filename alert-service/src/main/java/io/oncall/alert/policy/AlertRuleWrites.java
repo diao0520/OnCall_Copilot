@@ -1,9 +1,25 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.policy;
 
-import io.oncall.alert.notification.DependencyRules.Rule;
-import io.oncall.alert.notification.MaintenanceSilences.Active;
-import io.oncall.alert.notification.MaintenanceSilences.Silence;
-import io.oncall.alert.notification.NotificationPolicy.TaskState;
+import io.oncall.alert.policy.DependencyRules.Rule;
+import io.oncall.alert.policy.MaintenanceSilences.Active;
+import io.oncall.alert.policy.MaintenanceSilences.Silence;
+import io.oncall.alert.policy.NotificationPolicy.TaskState;
+import io.oncall.alert.platform.AlertEventStatus;
 import io.oncall.alert.platform.SqlDialect;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -208,7 +224,7 @@ public class AlertRuleWrites {
           + " JOIN incident_alert_rel ia ON ia.incident_id=i.id"
           + " JOIN alert_event e ON e.id=ia.event_id AND e.signal_key=s.signal_key"
           + " AND e.occurred_at=s.latest_occurred_at AND e.status=s.latest_status"
-          + " WHERE s.latest_status='FIRING' AND i.status NOT IN ('RESOLVED','CLOSED')"
+          + " WHERE s.latest_status=? AND i.status NOT IN ('RESOLVED','CLOSED')"
           + " AND i.environment=? AND i.cluster_name=?";
 
   private static final String ACTIVE_TASKS_SQL =
@@ -220,8 +236,8 @@ public class AlertRuleWrites {
               SELECT dependent_incident_id FROM incident_auto_relation WHERE primary_incident_id=?
             ) targets
             JOIN notification_task n %s ON n.incident_id=targets.incident_id
-            WHERE n.status='PENDING' OR (
-              n.status='SUPPRESSED' AND n.last_error IN ('POLICY_DEPENDENCY','POLICY_MAINTENANCE')
+            WHERE n.status=? OR (
+              n.status=? AND n.last_error IN ('POLICY_DEPENDENCY','POLICY_MAINTENANCE')
             )
             ORDER BY n.id FOR UPDATE
             """
@@ -253,6 +269,7 @@ public class AlertRuleWrites {
                     row.getString("alert_name"),
                     row.getTimestamp("occurred_at").toInstant(),
                     row.getString("rule_snapshot_json")),
+            AlertEventStatus.FIRING.name(),
             environment,
             cluster);
   }
@@ -417,7 +434,7 @@ public class AlertRuleWrites {
             JOIN alert_event e ON e.signal_key=s.signal_key
               AND e.occurred_at=s.latest_occurred_at AND e.status=s.latest_status
             JOIN incident_alert_rel r ON r.event_id=e.id AND r.incident_id=s.incident_id
-            WHERE s.incident_id=? AND s.latest_status='FIRING'
+            WHERE s.incident_id=? AND s.latest_status=?
               AND e.service=m.service AND e.environment=m.environment
               AND e.cluster_name=m.cluster_name
               AND CHAR_LENGTH(e.cluster_name)=CHAR_LENGTH(m.cluster_name)
@@ -431,7 +448,8 @@ public class AlertRuleWrites {
                         row.getString("id"), row.getString("reason"), windowTime(row, "ends_at")),
                 instant,
                 instant,
-                incidentId));
+                incidentId,
+                AlertEventStatus.FIRING.name()));
   }
 
   public void insertSilence(
@@ -498,9 +516,10 @@ public class AlertRuleWrites {
         .getJdbcOperations()
         .query(
             "SELECT id,incident_id,kind,status,last_error FROM notification_task"
-                + " WHERE status='SUPPRESSED' AND last_error IN ('POLICY_DEPENDENCY','POLICY_MAINTENANCE')"
+                + " WHERE status=? AND last_error IN ('POLICY_DEPENDENCY','POLICY_MAINTENANCE')"
                 + " AND id>? ORDER BY id LIMIT ? FOR UPDATE",
             this::task,
+            NotificationStatus.SUPPRESSED.name(),
             cursor,
             limit);
   }
@@ -513,7 +532,9 @@ public class AlertRuleWrites {
             (row, index) ->
                 new ObservedTask(task(row, index), row.getTimestamp("policy_now").toInstant()),
             incident,
-            incident);
+            incident,
+            NotificationStatus.PENDING.name(),
+            NotificationStatus.SUPPRESSED.name());
   }
 
   public boolean releasedBeforeClaim(String taskId) {
@@ -531,9 +552,10 @@ public class AlertRuleWrites {
         .getJdbcOperations()
         .queryForList(
             "SELECT s.signal_key FROM alert_signal s JOIN incident i ON i.id=s.incident_id"
-                + " WHERE s.incident_id=? AND s.latest_status='FIRING' AND i.status NOT IN ('RESOLVED','CLOSED') LIMIT 1",
+                + " WHERE s.incident_id=? AND s.latest_status=? AND i.status NOT IN ('RESOLVED','CLOSED') LIMIT 1",
             String.class,
-            incident)
+            incident,
+            AlertEventStatus.FIRING.name())
         .isEmpty();
   }
 
@@ -559,3 +581,4 @@ public class AlertRuleWrites {
             .addValue("now", Timestamp.from(now)));
   }
 }
+
