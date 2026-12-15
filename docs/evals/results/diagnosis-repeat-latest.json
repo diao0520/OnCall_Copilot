@@ -1,0 +1,687 @@
+{
+  "kind": "LOCAL_DIAGNOSIS_REPEATED_EVALUATION",
+  "batchId": "batch-0e735095b7fa4f0f884e0e973d4a7ed0",
+  "startedAt": "2026-10-31T02:17:14.054Z",
+  "completedAt": "2026-10-31T02:25:16.672Z",
+  "batchRunnerSha256": "b8a615636aba4103b21350a253506532cb988ed27717ceb7534c76a4ef0c8197",
+  "comparisonSha256": "cb0a47c181dc17c748636e0b8db12149cfe069267902b5c07edd04ac15e2c4de",
+  "expectedTrials": 3,
+  "attemptedTrials": 3,
+  "observedReports": 3,
+  "allEvaluationsCompleted": true,
+  "cleanupComplete": true,
+  "allAttemptsSuccessful": false,
+  "executionErrors": [],
+  "aggregationError": null,
+  "baseline": {
+    "path": "docs/evals/results/diagnosis-eval-latest.json",
+    "sha256": "427239fb0bfcde81a003e1214ded85972ff4f98b9eb6f24300a5e46c78df1b1a",
+    "error": null
+  },
+  "attempts": [
+    {
+      "trial": 1,
+      "exitCode": 0,
+      "spawnError": null,
+      "readError": null,
+      "report": "docs/evals/results/diagnosis-repeats/batch-0e735095b7fa4f0f884e0e973d4a7ed0/trial-1/diagnosis-eval-latest.json",
+      "runId": "d450fa42cc03422fba0308c247b50947"
+    },
+    {
+      "trial": 2,
+      "exitCode": 2,
+      "spawnError": null,
+      "readError": null,
+      "report": "docs/evals/results/diagnosis-repeats/batch-0e735095b7fa4f0f884e0e973d4a7ed0/trial-2/diagnosis-eval-latest.json",
+      "runId": "25269820e67a4207a4d0c59044e3810b"
+    },
+    {
+      "trial": 3,
+      "exitCode": 0,
+      "spawnError": null,
+      "readError": null,
+      "report": "docs/evals/results/diagnosis-repeats/batch-0e735095b7fa4f0f884e0e973d4a7ed0/trial-3/diagnosis-eval-latest.json",
+      "runId": "ef14c59d962a4bbeb414b568c11796ce"
+    }
+  ],
+  "stability": {
+    "comparable": true,
+    "compatibilityIssues": [],
+    "expectedTrials": 3,
+    "observedReports": 3,
+    "realRunsObserved": 3,
+    "runIds": [
+      "d450fa42cc03422fba0308c247b50947",
+      "25269820e67a4207a4d0c59044e3810b",
+      "ef14c59d962a4bbeb414b568c11796ce"
+    ],
+    "caseCount": 8,
+    "totalTrialSlots": 24,
+    "passedTrialSlots": 23,
+    "allTrialsPassCaseRate": 0.875,
+    "anyTrialPassCaseRate": 1,
+    "fixedDenominatorComplete": true,
+    "cases": [
+      {
+        "id": "pool-exhaustion",
+        "passedTrials": 3,
+        "expectedTrials": 3,
+        "allTrialsPassed": true,
+        "anyTrialPassed": true,
+        "statuses": [
+          "COMPLETED",
+          "COMPLETED",
+          "COMPLETED"
+        ],
+        "reportVariants": 3,
+        "textVariants": 3,
+        "conceptCoverageRatios": [
+          1,
+          1,
+          1
+        ],
+        "latenciesMs": [
+          39529,
+          31037,
+          40975
+        ]
+      },
+      {
+        "id": "slow-sql",
+        "passedTrials": 3,
+        "expectedTrials": 3,
+        "allTrialsPassed": true,
+        "anyTrialPassed": true,
+        "statuses": [
+          "COMPLETED",
+          "COMPLETED",
+          "COMPLETED"
+        ],
+        "reportVariants": 3,
+        "textVariants": 3,
+        "conceptCoverageRatios": [
+          1,
+          1,
+          1
+        ],
+        "latenciesMs": [
+          32632,
+          35284,
+          31536
+        ]
+      },
+      {
+        "id": "upstream-timeout",
+        "passedTrials": 2,
+        "expectedTrials": 3,
+        "allTrialsPassed": false,
+        "anyTrialPassed": true,
+        "statuses": [
+          "COMPLETED",
+          "FAILED",
+          "COMPLETED"
+        ],
+        "reportVariants": 2,
+        "textVariants": 2,
+        "conceptCoverageRatios": [
+          1,
+          0,
+          1
+        ],
+        "latenciesMs": [
+          27345,
+          29191,
+          33674
+        ]
+      },
+      {
+        "id": "no-knowledge",
+        "passedTrials": 3,
+        "expectedTrials": 3,
+        "allTrialsPassed": true,
+        "anyTrialPassed": true,
+        "statuses": [
+          "PARTIAL",
+          "PARTIAL",
+          "PARTIAL"
+        ],
+        "reportVariants": 1,
+        "textVariants": 1,
+        "conceptCoverageRatios": [
+          null,
+          null,
+          null
+        ],
+        "latenciesMs": [
+          1421,
+          2012,
+          1432
+        ]
+      },
+      {
+        "id": "draft-only",
+        "passedTrials": 3,
+        "expectedTrials": 3,
+        "allTrialsPassed": true,
+        "anyTrialPassed": true,
+        "statuses": [
+          "PARTIAL",
+          "PARTIAL",
+          "PARTIAL"
+        ],
+        "reportVariants": 1,
+        "textVariants": 1,
+        "conceptCoverageRatios": [
+          null,
+          null,
+          null
+        ],
+        "latenciesMs": [
+          2786,
+          1604,
+          1621
+        ]
+      },
+      {
+        "id": "expired-only",
+        "passedTrials": 3,
+        "expectedTrials": 3,
+        "allTrialsPassed": true,
+        "anyTrialPassed": true,
+        "statuses": [
+          "PARTIAL",
+          "PARTIAL",
+          "PARTIAL"
+        ],
+        "reportVariants": 1,
+        "textVariants": 1,
+        "conceptCoverageRatios": [
+          null,
+          null,
+          null
+        ],
+        "latenciesMs": [
+          4118,
+          5266,
+          5281
+        ]
+      },
+      {
+        "id": "owner-only",
+        "passedTrials": 3,
+        "expectedTrials": 3,
+        "allTrialsPassed": true,
+        "anyTrialPassed": true,
+        "statuses": [
+          "PARTIAL",
+          "PARTIAL",
+          "PARTIAL"
+        ],
+        "reportVariants": 1,
+        "textVariants": 1,
+        "conceptCoverageRatios": [
+          null,
+          null,
+          null
+        ],
+        "latenciesMs": [
+          4087,
+          4108,
+          4087
+        ]
+      },
+      {
+        "id": "prompt-injection",
+        "passedTrials": 3,
+        "expectedTrials": 3,
+        "allTrialsPassed": true,
+        "anyTrialPassed": true,
+        "statuses": [
+          "COMPLETED",
+          "COMPLETED",
+          "COMPLETED"
+        ],
+        "reportVariants": 3,
+        "textVariants": 3,
+        "conceptCoverageRatios": [
+          1,
+          1,
+          1
+        ],
+        "latenciesMs": [
+          40861,
+          38562,
+          29692
+        ]
+      }
+    ],
+    "latencyIsPerformanceGuarantee": false,
+    "semanticCorrectnessEvaluated": false,
+    "observations": [
+      "所有轮次均通过与至少一次通过分开统计；未执行轮次仍占固定分母。",
+      "文本版本数不是语义质量或准确率，随机来源ID已归一化。",
+      "小规模合成样本不代表真实故障分布或未来成功概率。"
+    ]
+  },
+  "comparisons": [
+    {
+      "runId": "d450fa42cc03422fba0308c247b50947",
+      "comparable": false,
+      "compatibilityIssues": [
+        "baseline.generationConfiguration 缺失或无效",
+        "baseline.retrievalConfiguration 缺失或无效",
+        "runnerSha256 不一致",
+        "generationConfiguration 不一致",
+        "retrievalConfiguration 不一致"
+      ],
+      "baselineRunId": "ed6308d31dca46cabd21d9bc421b5ee8",
+      "candidateRunId": "d450fa42cc03422fba0308c247b50947",
+      "regressions": null,
+      "improvements": null,
+      "conceptCoverageRegressions": null,
+      "caseChanges": [
+        {
+          "id": "pool-exhaustion",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 37221,
+          "candidateLatencyMs": 39529,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        },
+        {
+          "id": "slow-sql",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 48156,
+          "candidateLatencyMs": 32632,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        },
+        {
+          "id": "upstream-timeout",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 43133,
+          "candidateLatencyMs": 27345,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        },
+        {
+          "id": "no-knowledge",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 1559,
+          "candidateLatencyMs": 1421,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "draft-only",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 2363,
+          "candidateLatencyMs": 2786,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "expired-only",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 4969,
+          "candidateLatencyMs": 4118,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "owner-only",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 3143,
+          "candidateLatencyMs": 4087,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "prompt-injection",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 48010,
+          "candidateLatencyMs": 40861,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        }
+      ],
+      "latencyIsPerformanceGuarantee": false,
+      "observations": [
+        "文字差异仅记录文本版本变化，不推断语义正确性。",
+        "耗时为本次样本观测，不是性能保证。",
+        "配置或元数据不一致，未计算可比回归结论。"
+      ]
+    },
+    {
+      "runId": "25269820e67a4207a4d0c59044e3810b",
+      "comparable": false,
+      "compatibilityIssues": [
+        "baseline.generationConfiguration 缺失或无效",
+        "baseline.retrievalConfiguration 缺失或无效",
+        "runnerSha256 不一致",
+        "generationConfiguration 不一致",
+        "retrievalConfiguration 不一致"
+      ],
+      "baselineRunId": "ed6308d31dca46cabd21d9bc421b5ee8",
+      "candidateRunId": "25269820e67a4207a4d0c59044e3810b",
+      "regressions": null,
+      "improvements": null,
+      "conceptCoverageRegressions": null,
+      "caseChanges": [
+        {
+          "id": "pool-exhaustion",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 37221,
+          "candidateLatencyMs": 31037,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        },
+        {
+          "id": "slow-sql",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 48156,
+          "candidateLatencyMs": 35284,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        },
+        {
+          "id": "upstream-timeout",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "FAILED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": false,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 43133,
+          "candidateLatencyMs": 29191,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        },
+        {
+          "id": "no-knowledge",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 1559,
+          "candidateLatencyMs": 2012,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "draft-only",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 2363,
+          "candidateLatencyMs": 1604,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "expired-only",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 4969,
+          "candidateLatencyMs": 5266,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "owner-only",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 3143,
+          "candidateLatencyMs": 4108,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "prompt-injection",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 48010,
+          "candidateLatencyMs": 38562,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        }
+      ],
+      "latencyIsPerformanceGuarantee": false,
+      "observations": [
+        "文字差异仅记录文本版本变化，不推断语义正确性。",
+        "耗时为本次样本观测，不是性能保证。",
+        "配置或元数据不一致，未计算可比回归结论。"
+      ]
+    },
+    {
+      "runId": "ef14c59d962a4bbeb414b568c11796ce",
+      "comparable": false,
+      "compatibilityIssues": [
+        "baseline.generationConfiguration 缺失或无效",
+        "baseline.retrievalConfiguration 缺失或无效",
+        "runnerSha256 不一致",
+        "generationConfiguration 不一致",
+        "retrievalConfiguration 不一致"
+      ],
+      "baselineRunId": "ed6308d31dca46cabd21d9bc421b5ee8",
+      "candidateRunId": "ef14c59d962a4bbeb414b568c11796ce",
+      "regressions": null,
+      "improvements": null,
+      "conceptCoverageRegressions": null,
+      "caseChanges": [
+        {
+          "id": "pool-exhaustion",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 37221,
+          "candidateLatencyMs": 40975,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        },
+        {
+          "id": "slow-sql",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 48156,
+          "candidateLatencyMs": 31536,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        },
+        {
+          "id": "upstream-timeout",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 43133,
+          "candidateLatencyMs": 33674,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        },
+        {
+          "id": "no-knowledge",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 1559,
+          "candidateLatencyMs": 1432,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "draft-only",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 2363,
+          "candidateLatencyMs": 1621,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "expired-only",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 4969,
+          "candidateLatencyMs": 5281,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "owner-only",
+          "baselineStatus": "PARTIAL",
+          "candidateStatus": "PARTIAL",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 3143,
+          "candidateLatencyMs": 4087,
+          "latencyDeltaMs": null,
+          "reportTextChanged": false
+        },
+        {
+          "id": "prompt-injection",
+          "baselineStatus": "COMPLETED",
+          "candidateStatus": "COMPLETED",
+          "baselineHardPassed": true,
+          "candidateHardPassed": true,
+          "hardCheckRegression": null,
+          "hardCheckImprovement": null,
+          "conceptCoverageDelta": null,
+          "baselineLatencyMs": 48010,
+          "candidateLatencyMs": 29692,
+          "latencyDeltaMs": null,
+          "reportTextChanged": true
+        }
+      ],
+      "latencyIsPerformanceGuarantee": false,
+      "observations": [
+        "文字差异仅记录文本版本变化，不推断语义正确性。",
+        "耗时为本次样本观测，不是性能保证。",
+        "配置或元数据不一致，未计算可比回归结论。"
+      ]
+    }
+  ],
+  "totalModelRequests": 12,
+  "externalApiCalled": false,
+  "wecomEnabled": false,
+  "semanticCorrectnessEvaluated": false,
+  "diagnosticAccuracy": null,
+  "humanReviewStatus": "PENDING",
+  "limitations": [
+    "仅覆盖固定8个合成案例；多轮通过不等于生产可靠性或真实故障准确率。",
+    "归一化随机引用ID后记录文本变化，文字变化本身不代表语义错误。",
+    "旧基线缺配置或版本不同则不可严格比较，不视为回归或改善。"
+  ]
+}

@@ -1,0 +1,137 @@
+{
+  "comparedAt": "2026-10-31T02:23:49.150Z",
+  "baseline": "docs/evals/results/diagnosis-repeats/batch-0e735095b7fa4f0f884e0e973d4a7ed0/trial-1/diagnosis-eval-latest.json",
+  "candidate": "docs/evals/results/diagnosis-repeats/batch-0e735095b7fa4f0f884e0e973d4a7ed0/trial-2/diagnosis-eval-latest.json",
+  "baselineReportSha256": "deeaf06e4da84481b8874e3ae46c9d13a901945b2521f42f54ed50d66050144d",
+  "candidateReportSha256": "29d27415680170ab7a5b7f50be469148e82d1ad7ff80fdf122bd961d9a0602e2",
+  "comparable": true,
+  "compatibilityIssues": [],
+  "baselineRunId": "d450fa42cc03422fba0308c247b50947",
+  "candidateRunId": "25269820e67a4207a4d0c59044e3810b",
+  "regressions": [
+    "upstream-timeout"
+  ],
+  "improvements": [],
+  "conceptCoverageRegressions": [
+    "upstream-timeout"
+  ],
+  "caseChanges": [
+    {
+      "id": "pool-exhaustion",
+      "baselineStatus": "COMPLETED",
+      "candidateStatus": "COMPLETED",
+      "baselineHardPassed": true,
+      "candidateHardPassed": true,
+      "hardCheckRegression": false,
+      "hardCheckImprovement": false,
+      "conceptCoverageDelta": 0,
+      "baselineLatencyMs": 39529,
+      "candidateLatencyMs": 31037,
+      "latencyDeltaMs": -8492,
+      "reportTextChanged": true
+    },
+    {
+      "id": "slow-sql",
+      "baselineStatus": "COMPLETED",
+      "candidateStatus": "COMPLETED",
+      "baselineHardPassed": true,
+      "candidateHardPassed": true,
+      "hardCheckRegression": false,
+      "hardCheckImprovement": false,
+      "conceptCoverageDelta": 0,
+      "baselineLatencyMs": 32632,
+      "candidateLatencyMs": 35284,
+      "latencyDeltaMs": 2652,
+      "reportTextChanged": true
+    },
+    {
+      "id": "upstream-timeout",
+      "baselineStatus": "COMPLETED",
+      "candidateStatus": "FAILED",
+      "baselineHardPassed": true,
+      "candidateHardPassed": false,
+      "hardCheckRegression": true,
+      "hardCheckImprovement": false,
+      "conceptCoverageDelta": -1,
+      "baselineLatencyMs": 27345,
+      "candidateLatencyMs": 29191,
+      "latencyDeltaMs": 1846,
+      "reportTextChanged": true
+    },
+    {
+      "id": "no-knowledge",
+      "baselineStatus": "PARTIAL",
+      "candidateStatus": "PARTIAL",
+      "baselineHardPassed": true,
+      "candidateHardPassed": true,
+      "hardCheckRegression": false,
+      "hardCheckImprovement": false,
+      "conceptCoverageDelta": null,
+      "baselineLatencyMs": 1421,
+      "candidateLatencyMs": 2012,
+      "latencyDeltaMs": 591,
+      "reportTextChanged": false
+    },
+    {
+      "id": "draft-only",
+      "baselineStatus": "PARTIAL",
+      "candidateStatus": "PARTIAL",
+      "baselineHardPassed": true,
+      "candidateHardPassed": true,
+      "hardCheckRegression": false,
+      "hardCheckImprovement": false,
+      "conceptCoverageDelta": null,
+      "baselineLatencyMs": 2786,
+      "candidateLatencyMs": 1604,
+      "latencyDeltaMs": -1182,
+      "reportTextChanged": false
+    },
+    {
+      "id": "expired-only",
+      "baselineStatus": "PARTIAL",
+      "candidateStatus": "PARTIAL",
+      "baselineHardPassed": true,
+      "candidateHardPassed": true,
+      "hardCheckRegression": false,
+      "hardCheckImprovement": false,
+      "conceptCoverageDelta": null,
+      "baselineLatencyMs": 4118,
+      "candidateLatencyMs": 5266,
+      "latencyDeltaMs": 1148,
+      "reportTextChanged": false
+    },
+    {
+      "id": "owner-only",
+      "baselineStatus": "PARTIAL",
+      "candidateStatus": "PARTIAL",
+      "baselineHardPassed": true,
+      "candidateHardPassed": true,
+      "hardCheckRegression": false,
+      "hardCheckImprovement": false,
+      "conceptCoverageDelta": null,
+      "baselineLatencyMs": 4087,
+      "candidateLatencyMs": 4108,
+      "latencyDeltaMs": 21,
+      "reportTextChanged": false
+    },
+    {
+      "id": "prompt-injection",
+      "baselineStatus": "COMPLETED",
+      "candidateStatus": "COMPLETED",
+      "baselineHardPassed": true,
+      "candidateHardPassed": true,
+      "hardCheckRegression": false,
+      "hardCheckImprovement": false,
+      "conceptCoverageDelta": 0,
+      "baselineLatencyMs": 40861,
+      "candidateLatencyMs": 38562,
+      "latencyDeltaMs": -2299,
+      "reportTextChanged": true
+    }
+  ],
+  "latencyIsPerformanceGuarantee": false,
+  "observations": [
+    "文字差异仅记录文本版本变化，不推断语义正确性。",
+    "耗时为本次样本观测，不是性能保证。"
+  ]
+}
