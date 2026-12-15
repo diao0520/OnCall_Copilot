@@ -6,6 +6,8 @@ export type DiagnosisStatus =
   | 'QUEUED'
   | 'RETRIEVING'
   | 'GENERATING'
+  | 'RUNNING'
+  | 'WAITING_APPROVAL'
   | 'COMPLETED'
   | 'FAILED'
   | 'PARTIAL'
@@ -106,6 +108,8 @@ export const diagnosisLabels: Record<DiagnosisStatus, string> = {
   QUEUED: '排队中',
   RETRIEVING: '检索知识',
   GENERATING: '生成报告',
+  RUNNING: '恢复诊断',
+  WAITING_APPROVAL: '等待工单审批',
   COMPLETED: '已完成',
   FAILED: '失败',
   PARTIAL: '部分结果',
@@ -139,6 +143,9 @@ const diagnosisFailureMessages: Readonly<Record<string, string>> = {
   LLM_INCOMPLETE_OUTPUT: '模型输出未完整结束，结果已拒绝，请核查输出预算后重新诊断。',
   LLM_UNAVAILABLE: '模型服务暂不可用，请核查本地服务或当前提供方配置后重新诊断。',
   LLM_NOT_CONFIGURED: '诊断模型尚未启用，请由管理员检查模型配置。',
+  APPROVAL_EXPIRED: '工单审批已过期，诊断报告仍可查看。',
+  APPROVAL_REJECTED: '工单审批未通过，诊断报告仍可查看。',
+  APPROVAL_CANCELLED: '工单审批已取消。',
   DIAGNOSIS_EVIDENCE_REVOKED: '知识来源已撤回、过期或权限已变化，原报告已隐藏，请重新诊断。',
   DIAGNOSIS_KNOWLEDGE_INSUFFICIENT: '缺少已发布且可访问的知识证据，仅提供人工核查清单。',
   DIAGNOSIS_EVIDENCE_INSUFFICIENT: '已有可参考的 Runbook，现有证据仍不足以确认根因。',
@@ -155,9 +162,14 @@ export function createDiagnosisRequest(
   incidentId: string,
   expectedVersion: number,
   retryOf?: string,
+  approvalAssigneeId?: string,
 ) {
   const key = crypto.randomUUID()
-  const payload = JSON.stringify({ expectedVersion, ...(retryOf ? { retryOf } : {}) })
+  const payload = JSON.stringify({
+    expectedVersion,
+    ...(retryOf ? { retryOf } : {}),
+    ...(approvalAssigneeId ? { approvalAssigneeId } : {}),
+  })
   return {
     key,
     submit: (signal?: AbortSignal) =>

@@ -6,13 +6,13 @@ import { incidentPanels } from './paths'
 import type { ManagementSection, WorkspaceRoute } from './paths'
 
 const DefaultLayout = () => import('@/layouts/DefaultLayout.vue')
-const LoginView = () => import('@/views/LoginView.vue')
-const IncidentsView = () => import('@/views/IncidentsView.vue')
-const KnowledgeWorkspace = () => import('@/views/KnowledgeWorkspace.vue')
-const ManagementWorkspace = () => import('@/views/ManagementWorkspace.vue')
-const OperationsWorkspace = () => import('@/views/OperationsWorkspace.vue')
-const WorkOrderWorkspace = () => import('@/views/WorkOrderWorkspace.vue')
-const ReliabilityWorkspace = () => import('@/views/ReliabilityWorkspace.vue')
+const LoginView = () => import('@/views/login/index.vue')
+const IncidentsView = () => import('@/views/incidents/index.vue')
+const KnowledgeWorkspace = () => import('@/views/knowledge/index.vue')
+const ManagementWorkspace = () => import('@/views/management/index.vue')
+const OperationsWorkspace = () => import('@/views/operations/index.vue')
+const WorkOrderWorkspace = () => import('@/views/work-orders/index.vue')
+const ReliabilityWorkspace = () => import('@/views/reliability/index.vue')
 
 export const managementSections: ManagementSection[] = [
   'users',

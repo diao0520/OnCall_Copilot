@@ -49,11 +49,13 @@ const nodeLabels: Readonly<Record<string, string>> = {
   PLAN: '规划只读查询',
   SELECT_TOOL: '选择授权工具',
   SUMMARIZE: '生成结构化报告',
+  APPROVAL_GATE: '工单审批',
   FINALIZE: '保存最终结果',
 }
 const statusLabels: Readonly<Record<string, string>> = {
   READY: '等待执行',
   RUNNING: '执行中',
+  WAITING_APPROVAL: '等待人工审批',
   COMPLETED: '已完成',
   PARTIAL: '部分完成',
   FAILED: '执行失败',

@@ -14,7 +14,7 @@ src/
 │   ├── index.ts                路由表、守卫、parseRoute；引用方式：`@/router`
 │   ├── paths.ts                WorkspaceRoute 类型、routePath、routeLocation
 │   └── navigation.ts           侧边栏导航项与标题
-├── stores/                     跨组件共享状态（组合式 store，无 Pinia）
+├── stores/                     跨组件共享状态（Pinia setup store）
 │   ├── session.ts              会话令牌与登录错误（仅内存）
 │   ├── auth.ts                 登录、登出、会话失效
 │   └── incidents.ts            事件列表、筛选条件、分页与统计
@@ -26,7 +26,7 @@ src/
 │   ├── client.ts               fetch 封装、ApiError、createApi、errorMessage
 │   ├── auth.ts                 登录与登出
 │   ├── diagnosis.ts            诊断
-│   ├── graph.ts                诊断关系图
+│   ├── diagnosis-graph.ts      诊断关系图
 │   ├── knowledge.ts            知识库
 │   ├── postmortem.ts           复盘
 │   ├── recovery.ts             恢复验证
@@ -39,14 +39,14 @@ src/
 │   ├── presentation.ts         状态/动作中文标签、时间格式化
 │   ├── management.ts           管理页表单与权限辅助
 │   └── alert-policy.ts         依赖规则与静默
-├── views/                      路由级页面
-│   ├── LoginView.vue           登录页
-│   ├── IncidentsView.vue       事件工作台：列表、筛选、分页、详情抽屉
-│   ├── OperationsWorkspace.vue
-│   ├── ManagementWorkspace.vue
-│   ├── KnowledgeWorkspace.vue
-│   ├── WorkOrderWorkspace.vue
-│   └── ReliabilityWorkspace.vue
+├── views/                      路由级页面（<域>/index.vue）
+│   ├── login/index.vue         登录页
+│   ├── incidents/index.vue     事件工作台：列表、筛选、分页、详情抽屉
+│   ├── operations/index.vue
+│   ├── management/index.vue
+│   ├── knowledge/index.vue
+│   ├── work-orders/index.vue
+│   └── reliability/index.vue
 ├── components/                 按业务域分组的子组件
 │   ├── incident/               事件抽屉与各类面板
 │   ├── diagnosis/              诊断、关系图、工具证据

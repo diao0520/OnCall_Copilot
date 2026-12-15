@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import { diagnosisErrorMessage } from '@/api/diagnosis'
-import { createGraphLoader, graphNodeLabel, graphStatusLabel, graphDecisionLabel } from '@/api/graph'
-import type { GraphState, GraphView } from '@/api/graph'
+import { createGraphLoader, graphNodeLabel, graphStatusLabel, graphDecisionLabel } from '@/api/diagnosis-graph'
+import type { GraphState, GraphView } from '@/api/diagnosis-graph'
 
 afterEach(() => vi.unstubAllGlobals())
 const envelope = (data: unknown, status = 200) =>

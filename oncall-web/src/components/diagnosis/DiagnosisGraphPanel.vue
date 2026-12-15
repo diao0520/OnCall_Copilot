@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
-import { createGraphLoader, graphNodeLabel, graphStatusLabel, graphDecisionLabel } from '@/api/graph'
-import type { GraphState } from '@/api/graph'
+import { createGraphLoader, graphNodeLabel, graphStatusLabel, graphDecisionLabel } from '@/api/diagnosis-graph'
+import type { GraphState } from '@/api/diagnosis-graph'
 import { formatTime } from '@/utils/presentation'
 
 const props = defineProps<{

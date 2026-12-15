@@ -135,6 +135,7 @@ const canExecute = computed(
   () =>
     !!state.value.capabilities?.canExecute &&
     selectedApproval.value?.status === 'APPROVED' &&
+    selectedApproval.value.errorCode !== 'EVIDENCE_REVOKED' &&
     selectedApproval.value.approvedVersion !== null &&
     Date.parse(selectedApproval.value.expiresAt) > now.value,
 )
@@ -244,7 +245,7 @@ async function selectApproval(id: string) {
 async function decide(kind: 'APPROVE' | 'REJECT' | 'CANCEL') {
   const signal = lifetime.signal
   const current = selectedApproval.value
-  if (!current) return
+  if (!current || (kind === 'APPROVE' && current.errorCode === 'EVIDENCE_REVOKED')) return
   const payload: TicketPayload = {
     title: decisionTitle.value.trim(),
     solutionProposal: decisionProposal.value.trim(),
@@ -516,7 +517,11 @@ onUnmounted(() => {
         <h4>审批详情 · {{ ticketStatusLabel(selectedApproval.status) }}</h4>
         <p class="muted">
           {{ selectedApproval.approvalId }} · 申请人 {{ selectedApproval.requestedBy }} · 到期
-          {{ formatTime(selectedApproval.expiresAt) }}
+          {{ formatTime(selectedApproval.expiresAt) }} · 风险等级
+          {{
+            { LOW: '低', MEDIUM: '中', HIGH: '高' }[selectedApproval.riskLevel] ??
+            selectedApproval.riskLevel
+          }}
         </p>
         <p>
           执行状态：{{
@@ -568,7 +573,7 @@ onUnmounted(() => {
           label-position="top"
           @submit.prevent="decide('APPROVE')"
         >
-          <template v-if="canApprove">
+          <template v-if="canApprove && selectedApproval.errorCode !== 'EVIDENCE_REVOKED'">
             <el-form-item label="批准标题">
               <el-input v-model="decisionTitle" required maxlength="200" />
             </el-form-item>
@@ -605,7 +610,7 @@ onUnmounted(() => {
           </el-form-item>
           <div class="ticket-buttons">
             <el-button
-              v-if="canApprove"
+              v-if="canApprove && selectedApproval.errorCode !== 'EVIDENCE_REVOKED'"
               type="primary"
               native-type="submit"
               :disabled="saving || !decisionReason.trim()"
@@ -653,7 +658,12 @@ onUnmounted(() => {
         <p class="muted">
           无有效恢复验证时不能标记恢复或关闭。等待验证代表已记录人工处置，尚未确认恢复。
         </p>
-        <el-form v-if="allowedActions.length" class="ticket-form" label-position="top" @submit.prevent="applyAction">
+        <el-form
+          v-if="allowedActions.length"
+          class="ticket-form"
+          label-position="top"
+          @submit.prevent="applyAction"
+        >
           <el-form-item label="流转动作">
             <el-select v-model="action">
               <el-option
@@ -725,11 +735,7 @@ onUnmounted(() => {
               show-word-limit
             />
           </el-form-item>
-          <el-button
-            type="primary"
-            native-type="submit"
-            :disabled="saving || !actionReason.trim()"
-          >
+          <el-button type="primary" native-type="submit" :disabled="saving || !actionReason.trim()">
             保存工单流转
           </el-button>
         </el-form>

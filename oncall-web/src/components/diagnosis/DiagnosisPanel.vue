@@ -5,6 +5,7 @@ import { formatTime } from '@/utils/presentation'
 import ToolEvidencePanel from '@/components/diagnosis/ToolEvidencePanel.vue'
 import DiagnosisGraphPanel from '@/components/diagnosis/DiagnosisGraphPanel.vue'
 import { toolNameLabel, toolOriginLabel } from '@/api/tools'
+import type { TicketCapabilities } from '@/api/tickets'
 import {
   createDiagnosisRequest,
   diagnosisLabels,
@@ -38,6 +39,19 @@ const error = ref(''),
   reconnecting = ref(false),
   modelStatus = ref<ModelStatus>()
 const pending = ref<ReturnType<typeof createDiagnosisRequest>>()
+const approvalAssigneeId = ref('')
+const ticketCapabilities = ref<TicketCapabilities>()
+const canRequestApproval = computed(() => {
+  const incident = preview.value?.incident
+  const caps = ticketCapabilities.value
+  return (
+    incident &&
+    caps?.canRequest &&
+    caps.services.includes(incident.service) &&
+    caps.environments.includes(incident.environment) &&
+    caps.assignees.length > 0
+  )
+})
 let streamController: AbortController | undefined
 let selectionGeneration = 0
 const steps = ['QUEUED', 'RETRIEVING', 'GENERATING', 'COMPLETED'] as const
@@ -58,6 +72,8 @@ function clearSensitive(): void {
   preview.value = undefined
   pending.value = undefined
   modelStatus.value = undefined
+  ticketCapabilities.value = undefined
+  approvalAssigneeId.value = ''
   notice.value = ''
   reconnecting.value = false
 }
@@ -171,6 +187,7 @@ async function start(): Promise<void> {
     props.incidentId,
     preview.value.incident.version,
     retry,
+    approvalAssigneeId.value || undefined,
   )
   try {
     const session = await pending.value.submit(controller.signal)
@@ -249,6 +266,15 @@ async function checkModel(): Promise<void> {
 }
 onMounted(() => {
   void load()
+  if (!props.evidenceOnly)
+    void api
+      .request<TicketCapabilities>('/ticket-capabilities', { signal: controller.signal })
+      .then((value) => {
+        ticketCapabilities.value = value
+      })
+      .catch((cause) => {
+        if (cause instanceof ApiError && cause.status === 401) handleError(cause)
+      })
   void api
     .request<ModelStatus>('/diagnosis-model', { signal: controller.signal })
     .then((value) => {
@@ -292,6 +318,7 @@ const modelTitle = computed(() => {
 const activeStep = computed(() => {
   const status = selected.value?.status
   if (!status) return 0
+  if (status === 'WAITING_APPROVAL' || status === 'RUNNING') return 2
   const index = steps.indexOf(status as (typeof steps)[number])
   return index >= 0 ? index : steps.length
 })
@@ -317,7 +344,14 @@ function onHistoryChange(id: string): void {
       <el-button :disabled="loading || saving" @click="load">刷新诊断</el-button>
     </header>
     <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
-    <el-alert v-if="notice" role="status" type="success" :title="notice" :closable="false" show-icon />
+    <el-alert
+      v-if="notice"
+      role="status"
+      type="success"
+      :title="notice"
+      :closable="false"
+      show-icon
+    />
     <el-skeleton v-if="loading && !preview" :rows="3" animated />
     <el-card v-if="preview && !evidenceOnly" shadow="never" class="diagnosis-preview">
       <h4>诊断前上下文</h4>
@@ -332,6 +366,18 @@ function onHistoryChange(id: string): void {
         {{ preview.incident.version
         }}<span v-if="preview.truncated"> · 已截取告警，报告将标注范围限制</span>
       </p>
+      <el-form v-if="canRequestApproval" label-position="top">
+        <el-form-item label="工单责任人（可选，提交诊断建议供人工审批）">
+          <el-select v-model="approvalAssigneeId" clearable :disabled="!canStart || !!pending">
+            <el-option
+              v-for="user in ticketCapabilities?.assignees"
+              :key="user"
+              :label="user"
+              :value="user"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
       <el-space wrap class="diagnosis-actions">
         <el-button type="primary" :disabled="!canStart" @click="start">
           {{ saving ? '正在提交…' : pending ? '重试提交' : selected ? '重新诊断' : '开始诊断' }}
@@ -406,12 +452,13 @@ function onHistoryChange(id: string): void {
       </el-steps>
       <el-space wrap class="diagnosis-state">
         <strong>{{ diagnosisLabels[selected.status] }}</strong>
-        <span>{{ stageLabel(selected.stage) }}</span>
-        <el-button
-          v-if="!diagnosisTerminal(selected.status)"
-          :disabled="saving"
-          @click="cancel"
+        <RouterLink
+          v-if="selected.status === 'WAITING_APPROVAL'"
+          :to="'/incidents/' + encodeURIComponent(incidentId) + '/tickets'"
+          >查看工单审批</RouterLink
         >
+        <span>{{ stageLabel(selected.stage) }}</span>
+        <el-button v-if="!diagnosisTerminal(selected.status)" :disabled="saving" @click="cancel">
           取消诊断
         </el-button>
       </el-space>
@@ -427,10 +474,12 @@ function onHistoryChange(id: string): void {
         <el-descriptions-item label="模型"
           >{{ selected.provider || '—' }} / {{ selected.model || '未调用' }}</el-descriptions-item
         >
-        <el-descriptions-item label="Prompt 版本">{{ selected.promptVersion }}</el-descriptions-item>
-        <el-descriptions-item label="事件快照版本"
-          >{{ selected.snapshot?.incident?.version ?? '—' }}</el-descriptions-item
-        >
+        <el-descriptions-item label="Prompt 版本">{{
+          selected.promptVersion
+        }}</el-descriptions-item>
+        <el-descriptions-item label="事件快照版本">{{
+          selected.snapshot?.incident?.version ?? '—'
+        }}</el-descriptions-item>
         <el-descriptions-item label="创建时间">{{
           formatTime(selected.createdAt)
         }}</el-descriptions-item>

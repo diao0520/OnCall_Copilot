@@ -1,6 +1,6 @@
 import { mockSession } from './auth'
 import { test, expect, type Page } from '@playwright/test'
-import { pickOptionAt } from './ui'
+import { pickOption, pickOptionAt } from './ui'
 const incident = {
   incidentId: 'diag-incident',
   title: '订单连接池异常',
@@ -141,6 +141,95 @@ test('手动触发与SSE恢复进度，刷新保留历史并保存反馈', async
   await open(page)
   await expect(page.getByText(report.summary, { exact: true })).toBeVisible()
   expect(postCount).toBe(1)
+})
+test('诊断草稿提交工单责任人并从待审批状态直达对应工单页', async ({ page }) => {
+  const waiting = { ...session('WAITING_APPROVAL'), stage: 'APPROVAL_GATE', report }
+  let submitted = false
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const path = url.pathname
+    let data: unknown
+    if (path.endsWith('/ticket-capabilities')) {
+      data = {
+        canRequest: true,
+        canApprove: true,
+        canExecute: true,
+        canAssign: true,
+        services: [incident.service],
+        environments: [incident.environment],
+        assignees: ['operator'],
+      }
+    } else if (path.endsWith('/auth/me')) data = { username: 'admin' }
+    else if (path.endsWith('/diagnosis-preview')) data = snapshot
+    else if (path.endsWith('/diagnosis-model'))
+      return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+    else if (path.endsWith('/diagnoses') && req.method() === 'POST') {
+      expect(req.postDataJSON()).toEqual({
+        expectedVersion: incident.version,
+        approvalAssigneeId: 'operator',
+      })
+      expect(req.headers()['idempotency-key']).toBeTruthy()
+      submitted = true
+      data = session()
+    } else if (path.endsWith('/diagnoses')) data = submitted ? [waiting] : []
+    else if (path.endsWith('/diagnoses/session-1')) data = submitted ? waiting : session()
+    else if (path.endsWith('/events')) {
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body:
+          'id: 1\nevent: progress\ndata: ' +
+          JSON.stringify({
+            sequence: 1,
+            status: waiting.status,
+            stage: waiting.stage,
+            occurredAt: '2026-12-07T02:00:00Z',
+          }) +
+          '\n\n',
+      })
+    } else if (path.endsWith('/approvals')) {
+      expect(url.searchParams.get('incidentId')).toBe(incident.incidentId)
+      expect(req.method()).toBe('GET')
+      data = submitted
+        ? [
+            {
+              approvalId: 'approval-graph-1',
+              incidentId: incident.incidentId,
+              sessionId: waiting.sessionId,
+              requestedBy: 'admin',
+              status: 'PENDING',
+              version: 0,
+              expiresAt: '2099-01-01T00:00:00Z',
+              originalPayload: {
+                title: '诊断建议工单',
+                solutionProposal: '人工核查连接池指标',
+                assigneeId: 'operator',
+              },
+            },
+          ]
+        : []
+    } else if (
+      path.endsWith('/work-orders') ||
+      path.endsWith('/timeline') ||
+      path.endsWith('/alerts')
+    )
+      data = []
+    else if (path.endsWith('/steps')) data = null
+    else if (path.endsWith('/' + incident.incidentId)) data = incident
+    else data = { items: [incident], total: 1, page: 1, size: 20 }
+    await route.fulfill({ json: { code: 'OK', data } })
+  })
+
+  await open(page)
+  await pickOption(page, '工单责任人（可选，提交诊断建议供人工审批）', 'operator')
+  await page.getByRole('button', { name: '开始诊断', exact: true }).click()
+  const approvalsLink = page.getByRole('link', { name: '查看工单审批' })
+  await expect(approvalsLink).toBeVisible()
+  expect(submitted).toBe(true)
+  await approvalsLink.click()
+  await expect(page).toHaveURL(new RegExp('#/incidents/' + incident.incidentId + '/tickets$'))
+  const panel = page.getByRole('region', { name: '人工审批与工单' })
+  await expect(panel.getByRole('button', { name: '诊断建议工单 待审批 · admin' })).toBeVisible()
 })
 test('网络失败重试保留幂等键，报告标记只按纯文本呈现', async ({ page }) => {
   const keys: string[] = []

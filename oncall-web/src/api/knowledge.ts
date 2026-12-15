@@ -111,6 +111,7 @@ export const vectorStates: Record<string, string> = {
   INDEXING: '写入索引',
   READY: '向量索引就绪',
   FAILED: '向量索引失败',
+  DELETING: '正在清理向量索引',
   DELETED: '向量索引已失效',
 }
 export function normalizeCapabilities(value: unknown): RetrievalCapabilities {
