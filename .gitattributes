@@ -26,6 +26,10 @@
 *.js text
 *.sh text eol=lf
 
+# Maven wrapper 的 Unix 脚本必须保持 LF，否则在 Linux/macOS 上 exec 会报
+# "bad interpreter"。mvnw.cmd 由上面的 *.cmd 规则保留 CRLF。
+mvnw text eol=lf
+
 # 锁文件不参与合并：冲突时直接重新生成。
 package-lock.json -diff linguist-generated=true
 pnpm-lock.yaml -diff linguist-generated=true
@@ -49,4 +53,10 @@ yarn.lock -diff linguist-generated=true
 # GitHub 语言统计：排除文档与脚本，让主语言体现真实构成。
 docs/** linguist-documentation=true
 *.md linguist-documentation=true
-scripts/** linguist-vendored=true
+# docs 下的 .json 是验收证据与评测结果（40 个文件约 0.9 MB），
+# 不排除的话 GitHub 会把仓库算成"32% JSON"，掩盖真实构成。
+docs/**/*.json linguist-documentation=true
+# 用 linguist-detectable=false 而不是 linguist-vendored=true：
+# vendored 的语义是"第三方代码"，这些脚本是本仓库自己写的，标成 vendored
+# 会让 GitHub 把仓库语言构成算错。两者都不影响代码搜索与 CodeQL 扫描。
+scripts/** linguist-detectable=false

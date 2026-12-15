@@ -1,11 +1,20 @@
+# 本地编排：MySQL + 后端 + 前端。
+# 首次使用：
+#   copy .env.compose.example .local/.env.compose   # 然后填入随机密码
+#   docker compose --env-file .local/.env.compose up -d --build
+# 只用 MySQL（原来的用法）仍然可以：docker compose up -d mysql
+#
+# 注意：compose 不会读取 .env.example；本地开发用的 .local/.env 由 dev.ps1 导入，
+# 两者变量名一致但取值互相独立。
+
 services:
   mysql:
     image: mysql:8.4.8
     environment:
       MYSQL_DATABASE: oncall
       MYSQL_USER: oncall
-      MYSQL_PASSWORD: ${ONCALL_DB_PASSWORD:?set ONCALL_DB_PASSWORD in .env}
-      MYSQL_ROOT_PASSWORD: ${ONCALL_MYSQL_ROOT_PASSWORD:?set ONCALL_MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_PASSWORD: ${ONCALL_DB_PASSWORD:?set ONCALL_DB_PASSWORD in .local/.env.compose}
+      MYSQL_ROOT_PASSWORD: ${ONCALL_MYSQL_ROOT_PASSWORD:?set ONCALL_MYSQL_ROOT_PASSWORD in .local/.env.compose}
       TZ: UTC
     ports:
       - "127.0.0.1:3306:3306"
@@ -17,5 +26,49 @@ services:
       timeout: 3s
       retries: 30
     restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: mysql
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: 8080
+      # 容器网络中数据库主机名是服务名 mysql，不是宿主机的 127.0.0.1。
+      ONCALL_DB_URL: jdbc:mysql://mysql:3306/oncall?connectionTimeZone=UTC
+      ONCALL_DB_USER: ${ONCALL_DB_USER:-oncall}
+      ONCALL_DB_PASSWORD: ${ONCALL_DB_PASSWORD:?set ONCALL_DB_PASSWORD in .local/.env.compose}
+      ONCALL_WEBHOOK_SECRET: ${ONCALL_WEBHOOK_SECRET:?set ONCALL_WEBHOOK_SECRET in .local/.env.compose}
+      ONCALL_ADMIN_PASSWORD: ${ONCALL_ADMIN_PASSWORD:?set ONCALL_ADMIN_PASSWORD in .local/.env.compose}
+      ONCALL_OPERATOR_PASSWORD: ${ONCALL_OPERATOR_PASSWORD:?set ONCALL_OPERATOR_PASSWORD in .local/.env.compose}
+      ONCALL_SCOPE_SERVICES: ${ONCALL_SCOPE_SERVICES:-order-service}
+      ONCALL_SCOPE_ENVIRONMENTS: ${ONCALL_SCOPE_ENVIRONMENTS:-dev}
+      # 默认走内存传输；要用 RocketMQ 时把模式改成 rocketmq 并把地址指向可达的 NameServer。
+      ONCALL_MESSAGING_MODE: ${ONCALL_MESSAGING_MODE:-local}
+      ONCALL_MQ_NAMESRV: ${ONCALL_MQ_NAMESRV:-127.0.0.1:19876}
+      ONCALL_NOTIFICATION_ENABLED: ${ONCALL_NOTIFICATION_ENABLED:-false}
+      ONCALL_WECOM_WEBHOOK: ${ONCALL_WECOM_WEBHOOK:-}
+      ONCALL_LLM_ENABLED: ${ONCALL_LLM_ENABLED:-false}
+      ONCALL_VECTOR_ENABLED: ${ONCALL_VECTOR_ENABLED:-false}
+      ONCALL_TOOLS_ENABLED: ${ONCALL_TOOLS_ENABLED:-false}
+      TZ: UTC
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./oncall-web
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8081:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
 volumes:
   mysql-data:

@@ -16,6 +16,9 @@
 ![Release](https://img.shields.io/badge/release-0.1.0--SNAPSHOT-purple)
 ![PRs](https://img.shields.io/badge/PRs-welcome-brightgreen)
 
+[![CI](https://github.com/diao0520/OnCall_Copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/diao0520/OnCall_Copilot/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/diao0520/OnCall_Copilot/actions/workflows/codeql.yml/badge.svg)](https://github.com/diao0520/OnCall_Copilot/actions/workflows/codeql.yml)
+
 **简体中文**
 
 </div>
@@ -60,7 +63,7 @@
 
 平台当前部署为 Maven 多模块工程（`oncall-common` + `alert-service`）与单 Spring Boot 应用，前端为独立的 Vue 3 应用。已经形成**告警接入 → 事件聚合 → 受控诊断 → 人工审批/工单 → 恢复验证 → 复盘回灌**的完整业务切片。
 
-> 说明：`docs/` 下只入库各子系统的长期参考文档；过程性的 PRD 完成度评估、需求审计、架构决策记录（ADR）与验证产物属于本地留存，不随仓库分发。
+> 说明：`docs/` 随仓库分发完整的子系统参考文档、架构决策记录（[ADR](docs/ADR/)）与验收证据（[VERIFICATION.md](docs/VERIFICATION.md)、`docs/verification/`、`docs/evals/`）。只有容量压测的原始压缩包（311 MB，可由文档中记录的命令重新生成）留在本地。
 
 ### 核心价值
 
@@ -103,7 +106,11 @@
 
 ## 界面预览
 
-> 界面语言为简体中文。仓库不附带截图（避免二进制资源随版本膨胀），克隆后按[快速开始](#快速开始)启动即可查看。
+> 界面语言为简体中文。下面两张图取自本地 `-Profile mysql` 运行实例，可用 `docker compose up` 或按[快速开始](#快速开始)启动后复现。
+
+![登录页](docs/images/login.png)
+
+![事件工作台](docs/images/workspace-incidents.png)
 
 工作台采用可折叠侧边栏 + 面包屑 + 多标签页的结构，包含七个工作区：
 
@@ -225,7 +232,7 @@ flowchart TB
 | 项目 | 要求 |
 |---|---|
 | JDK | 21（RocketMQ Broker 可用 17） |
-| Maven | 3.9 及以上 |
+| Maven | 3.9 及以上；仓库自带 wrapper，可直接用 `./mvnw` / `.\mvnw.cmd` |
 | Node.js | 22.23.2（见 `.nvmrc`，要求 `>=22.12.0 <23 \|\| >=24.0.0`） |
 | 操作系统 | Windows / Linux / macOS，终端优先 PowerShell 7 |
 | 数据库 | MySQL 8.0（本地用专用库与账号）；H2 用于快速模式与隔离测试 |
@@ -235,9 +242,11 @@ flowchart TB
 ### 获取与启动
 
 ```bash
-git clone <仓库地址>
+git clone https://github.com/diao0520/OnCall_Copilot.git
 cd OnCall_Copilot
 ```
+
+> 部署到生产前请阅读 [发布与开源清单](docs/RELEASING.md) 与 [安全策略](SECURITY.md) 中的加固清单。
 
 **首次准备依赖**（其他环境执行一次）：
 
@@ -246,7 +255,7 @@ cd OnCall_Copilot
 node scripts/setup-mysql.mjs      # 管理员密码只在本机交互输入
 ```
 
-已有库/账号或 `.env` 时初始化会停止，不覆盖现有数据。
+已有库/账号或 `.local/.env` 时初始化会停止，不覆盖现有数据。`setup-mysql.mjs` 生成的凭据固定写入 `.local/.env`（已被忽略）。
 
 **启动后端**：
 
@@ -279,7 +288,16 @@ npm run dev
 ./scripts/frontend-local.ps1 -Action status|start|stop
 ```
 
-**登录**：用户名 `admin` 或 `operator`，密码在本地 `.env` 中。`operator` 默认仅有 `dev/order-service` 作用域。凭据只保存在页面内存，刷新后需重新登录。
+**用 Docker 跑整套服务**（可选，需要 Docker Desktop 或 Docker Engine + Compose v2）：
+
+```powershell
+copy .env.compose.example .local/.env.compose   # 填入随机密码；该文件已被忽略
+docker compose --env-file .local/.env.compose up -d --build
+```
+
+前端在 <http://127.0.0.1:8081/>，后端健康检查在 <http://127.0.0.1:8080/actuator/health>。三个端口都只绑定回环地址。部署形态、反代配置与公网准入条件见 [部署说明](docs/DEPLOYMENT.md)。
+
+**登录**：用户名 `admin` 或 `operator`，密码在本地 `.local/.env` 中。`operator` 默认仅有 `dev/order-service` 作用域。凭据只保存在页面内存，刷新后需重新登录。
 
 ---
 
@@ -334,15 +352,17 @@ node scripts/demo-alert.mjs
 自动验证：
 
 ```powershell
-mvn '-Doncall.build.directory=.build-verification' spotless:check verify
+.\mvnw.cmd '-Doncall.build.directory=.build-verification' spotless:check verify
 
 # 可选：同时执行 3 项真实 MySQL 非破坏性检查
 . ./scripts/load-env.ps1
 $env:ONCALL_MYSQL_RELIABILITY_TEST = 'true'
-mvn spotless:check verify
+.\mvnw.cmd spotless:check verify
 node scripts/smoke.mjs --mysql --rocketmq --stress
 node scripts/mq-reliability.mjs
 ```
+
+Linux / macOS 把 `.\mvnw.cmd` 换成 `./mvnw`；仓库自带 Maven wrapper（`.mvn/wrapper/maven-wrapper.properties` 锁定 3.9.12），无需本机安装 Maven。
 
 日常回归用低噪声入口（日志落盘，控制台只回显统计与失败根因）：
 
@@ -399,14 +419,14 @@ OPEN → ACKNOWLEDGED → INVESTIGATING → MITIGATED → RESOLVED → CLOSED
 
 ## 配置说明
 
-配置通过环境变量注入，`.env.example` 提供全部变量名（**值全部为空**）。`.env` 已被 `.gitignore` 排除，请勿提交真实凭据。
+配置通过环境变量注入，`.env.example` 提供全部变量名（**值全部为空**）。本机实际配置放在 `.local/.env`（由 `dev.ps1` 加载），`.local/` 已被 `.gitignore` 排除，请勿提交真实凭据。根目录只保留 `*.example` 模板。
 
 ### 必填
 
 | 变量 | 说明 |
 |---|---|
 | `ONCALL_WEBHOOK_SECRET` | 告警接入 HMAC 密钥 |
-| `ONCALL_ADMIN_PASSWORD` | 管理员初始密码（启动时 bcrypt 入库，改 `.env` 对已存在账号无效） |
+| `ONCALL_ADMIN_PASSWORD` | 管理员初始密码（启动时 bcrypt 入库，改 `.local/.env` 对已存在账号无效） |
 | `ONCALL_OPERATOR_PASSWORD` | 值班账号初始密码 |
 | `ONCALL_DB_URL` / `ONCALL_DB_USER` / `ONCALL_DB_PASSWORD` | 业务库连接 |
 
@@ -471,8 +491,8 @@ OnCall_Copilot
 │  │  └─ App.vue / main.ts
 │  └─ e2e/                        # Playwright 端到端用例
 ├─ scripts/                       # 本地启停、冒烟与评测脚本
-├─ docs/                          # 子系统参考文档
-├─ .env.example                   # 环境变量模板（值为空）
+├─ docs/                          # 子系统参考文档与规范（目录与命名见 docs/CONVENTIONS.md）
+├─ .env.example                   # 环境变量模板（值为空；本机配置放 .local/.env）
 └─ .nvmrc                         # Node 版本
 ```
 
@@ -481,7 +501,7 @@ OnCall_Copilot
 ```text
 target/                           # Maven 构建输出（忽略）
 oncall-web/dist/                  # 前端构建输出（忽略）
-.local/                           # 本地日志与测试报告（忽略）
+.local/                           # 本地日志、测试报告与 .env / .env.compose / .env.mq-validation（忽略）
 ```
 
 ---
@@ -502,7 +522,7 @@ oncall-web/dist/                  # 前端构建输出（忽略）
 - 功能层面未完成：知识检索质量的多策略对比、知识评测 API、DLQ 重放与运营指标 API、三个待开发页面、诊断多轮重规划、token 成本台账、Nacos 配置项。
 - MQ 为单机开发配置，**未完成生产高可用、灾备或容量验收**，功能测试结果不能当作生产性能结论。
 - 平台没有内置多租户隔离，隔离依赖部署边界与作用域授权。
-- `docs/` 中部分文档引用了本地留存的过程性产物，clone 后这些链接不可点击。
+- 容量压测的原始压缩包（`docs/verification/**/*-raw.zip`，合计 311 MB）不入库，按文档记录的命令可重新生成。
 
 ---
 
@@ -516,9 +536,9 @@ oncall-web/dist/                  # 前端构建输出（忽略）
 
 会话令牌只保存在页面内存中，刷新页面即失效，重新登录即可。这是有意设计，避免令牌落入 localStorage。
 
-**Q3：改了 `.env` 里的管理员密码，为什么登录不生效？**
+**Q3：改了 `.local/.env` 里的管理员密码，为什么登录不生效？**
 
-启动时才会把 `.env` 中的密码 bcrypt 入库，且仅在账号不存在时写入。已存在的账号需删除记录或直接更新 `password_hash`。
+启动时才会把 `.local/.env` 中的密码 bcrypt 入库，且仅在账号不存在时写入。已存在的账号需删除记录或直接更新 `password_hash`。
 
 **Q4：企业微信通知没发出来？**
 
@@ -603,7 +623,7 @@ oncall-web/dist/                  # 前端构建输出（忽略）
 ## 贡献指南
 
 1. Fork 本仓库并新建分支：`git checkout -b feature/your-feature`
-2. 提交前确保后端 `mvn -B -pl alert-service -am test` 与前端 `npm run typecheck && npm run lint && npm run test && npm run build` 通过
+2. 提交前确保后端 `./mvnw.cmd spotless:check verify` 与前端 `npm run typecheck && npm run lint && npm run test && npm run build` 通过（Linux / macOS 用 `./mvnw`）
 3. 涉及界面改动请同步跑 `npx playwright test`
 4. 提交信息使用 Conventional Commits 前缀，**中文描述**，与仓库历史一致
 5. 发起 Pull Request，描述改动动机、影响范围与验证方式
