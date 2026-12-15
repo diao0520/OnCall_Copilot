@@ -1,0 +1,188 @@
+{
+  "status": "PASS",
+  "validatedAt": "2026-11-19T20:54:37.0843752+08:00",
+  "migrationEvidence": "isolated-mysql-monitoring-acceptance.json",
+  "migratedFrom": 25,
+  "migratedTo": 35,
+  "legacyDisposition": {
+    "actor": "migration",
+    "unsubmittedHistoryCount": 0,
+    "copiedWithFullTextsVersionAndMicrosecondTimestamps": 1
+  },
+  "persistence": {
+    "ruleSnapshotMatched": true,
+    "dispositionVersions": 2,
+    "notes": 1,
+    "notificationsSent": 0
+  },
+  "closure": {
+    "management": {
+      "bearerVersionInvalidation": true,
+      "explicitNoteGrantAndRevocation": true,
+      "configuredSourceAndSeverityRule": true,
+      "disabledSourceDenied": true,
+      "dispositionHistory": [
+        {
+          "dispositionId": "baf34517-7de1-4e73-b44c-83ea7383c3ae",
+          "workOrderId": "2c51569b-13f7-444f-a479-e8f1d6607f10",
+          "workOrderVersion": 5,
+          "actualActions": "恢复窗口处置记录",
+          "actionResult": "由真实Prometheus连续采样验证",
+          "evidence": "真实HTTP错误率，阈值0.05",
+          "performedAt": "2026-11-19T12:52:58.895Z",
+          "actorId": "operator",
+          "reason": "记录人工演示处置等待验证",
+          "createdAt": "2026-11-19T12:52:58.909983Z"
+        },
+        {
+          "dispositionId": "b51a6872-2c89-451d-badc-3f8e6c029f99",
+          "workOrderId": "2c51569b-13f7-444f-a479-e8f1d6607f10",
+          "workOrderVersion": 3,
+          "actualActions": "故障窗口处置记录",
+          "actionResult": "由真实Prometheus连续采样验证",
+          "evidence": "真实HTTP错误率，阈值0.05",
+          "performedAt": "2026-11-19T12:51:26.147Z",
+          "actorId": "operator",
+          "reason": "记录人工演示处置等待验证",
+          "createdAt": "2026-11-19T12:51:26.171864Z"
+        }
+      ]
+    },
+    "runId": "8a79fad72d9746a8912e3513cc28c290",
+    "validatedAt": "2026-11-19T12:53:31.853Z",
+    "jarSha256": "715e238feb215e8480b3fc67addeeb6f74e0e4d73d53772a618c8c806dc12f16",
+    "realPrometheus": true,
+    "realHttpMetrics": true,
+    "database": "isolated MySQL 8.0.12",
+    "service": "oncall-demo-service",
+    "baselineErrorRatio": 0,
+    "threshold": 0.05,
+    "faultErrorRatio": 0.07142857142857142,
+    "webhookFiringAndResolved": "signed harness injection",
+    "failure": {
+      "result": "FAIL",
+      "errorCode": "RECOVERY_THRESHOLD_FAILED",
+      "samples": [
+        {
+          "evidenceId": "4b135435-08c7-408a-9a40-9255184e31b9",
+          "name": "HTTP_ERROR_RATIO",
+          "value": 0.168,
+          "unit": "ratio",
+          "observedAt": "2026-11-19T12:51:28.273Z",
+          "origin": "REAL_REMOTE"
+        },
+        {
+          "evidenceId": "3b2baa96-a4bb-44a7-a9e6-07275e12cb8c",
+          "name": "HTTP_ERROR_RATIO",
+          "value": 0.5878105027484636,
+          "unit": "ratio",
+          "observedAt": "2026-11-19T12:51:58.273Z",
+          "origin": "REAL_REMOTE"
+        }
+      ]
+    },
+    "recovery": {
+      "result": "PASS",
+      "samples": [
+        {
+          "evidenceId": "c8bd6148-f219-4e91-a3c1-7c0e08965bce",
+          "name": "HTTP_ERROR_RATIO",
+          "value": 0,
+          "unit": "ratio",
+          "observedAt": "2026-11-19T12:53:01.03Z",
+          "origin": "REAL_REMOTE"
+        },
+        {
+          "evidenceId": "e9def9a6-3fdf-44b8-8f52-d9581828619c",
+          "name": "HTTP_ERROR_RATIO",
+          "value": 0,
+          "unit": "ratio",
+          "observedAt": "2026-11-19T12:53:31.03Z",
+          "origin": "REAL_REMOTE"
+        }
+      ]
+    },
+    "workOrderStatus": "CLOSED",
+    "incidentStatus": "CLOSED",
+    "failCannotResolve": true,
+    "idempotencyVerified": true,
+    "monitoringMock": false,
+    "productionBusiness": false,
+    "controlledDemo": true,
+    "notificationEnabled": false,
+    "formalDatabaseTouched": false,
+    "automaticRepairByOnCall": false,
+    "cleanupComplete": true
+  },
+  "monitoring": {
+    "validatedAt": "2026-11-19T12:50:48.348Z",
+    "status": "PASS",
+    "realPrometheus": true,
+    "controlledDemo": true,
+    "productionBusiness": false,
+    "mock": false,
+    "scrapeIntervalSeconds": 1,
+    "rateWindowSeconds": 60,
+    "ports": {
+      "prometheus": 19092,
+      "demo": 18083
+    },
+    "notificationEnabled": false,
+    "formalDatabaseTouched": false,
+    "onCallConnectorValidated": true,
+    "automatedAlertIngestionValidated": false,
+    "skywalkingValidated": false,
+    "lokiValidated": false,
+    "noTrafficDoesNotClaimHealthy": true,
+    "normal": {
+      "HTTP_REQUEST_RATE": {
+        "value": 0.49034761904761914,
+        "observedAt": "2026-11-19T12:51:02.646Z",
+        "origin": "REAL_REMOTE",
+        "unit": "requests/s"
+      },
+      "HTTP_ERROR_RATIO": {
+        "value": 0,
+        "observedAt": "2026-11-19T12:51:02.653Z",
+        "origin": "REAL_REMOTE",
+        "unit": "ratio"
+      },
+      "HTTP_P99_LATENCY_MS": {
+        "value": 0.99,
+        "observedAt": "2026-11-19T12:51:02.655Z",
+        "origin": "REAL_REMOTE",
+        "unit": "ms"
+      }
+    },
+    "recovered": {
+      "HTTP_REQUEST_RATE": {
+        "value": 8.135593220338983,
+        "observedAt": "2026-11-19T12:53:31.88Z",
+        "origin": "REAL_REMOTE",
+        "unit": "requests/s"
+      },
+      "HTTP_ERROR_RATIO": {
+        "value": 0,
+        "observedAt": "2026-11-19T12:53:31.899Z",
+        "origin": "REAL_REMOTE",
+        "unit": "ratio"
+      },
+      "HTTP_P99_LATENCY_MS": {
+        "value": 0.99,
+        "observedAt": "2026-11-19T12:53:31.914Z",
+        "origin": "REAL_REMOTE",
+        "unit": "ms"
+      }
+    },
+    "environmentIsolationVerified": true,
+    "expressions": {
+      "HTTP_REQUEST_RATE": "sum(rate(http_server_requests_seconds_count{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\"}[1m]))",
+      "HTTP_ERROR_RATIO": "((sum(rate(http_server_requests_seconds_count{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\",status=~\"5..\"}[1m])) or (0 * sum(rate(http_server_requests_seconds_count{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\"}[1m])))) / sum(rate(http_server_requests_seconds_count{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\"}[1m]))) and (sum(rate(http_server_requests_seconds_count{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\"}[1m])) > 0)",
+      "HTTP_P99_LATENCY_MS": "1000 * histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{application=\"oncall-demo-service\",environment=\"dev\",uri!~\"/actuator(/.*)?|/metrics|/health|/healthz\"}[1m])))"
+    },
+    "prometheusExecutableSha256": "ac39610df6a7a45face0a08476ac9ae85b1e13d82da891d33739dea448100eb4",
+    "cleanupComplete": true,
+    "finishedAt": "2026-11-19T12:53:32.017Z"
+  },
+  "isolatedListenersClosed": true
+}

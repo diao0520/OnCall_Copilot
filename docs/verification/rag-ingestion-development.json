@@ -1,0 +1,41 @@
+{
+  "date": "2026-11-16",
+  "scope": ["PDF/DOCX/TXT ingestion", "BM25/SPARSE", "BM25 + Dense RRF", "57-case RAG retrieval benchmark"],
+  "backend": {
+    "command": "mvn -q -Doncall.build.directory=.build-rag verify",
+    "tests": 531,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 8,
+    "lineCoverage": 0.9023,
+    "log": ".local/rag-full-verify.log",
+    "knowledgeFormattingCheck": "PASS",
+    "repositoryFormattingCheck": "BLOCKED_BY_EXISTING_UNRELATED_FORMATTING"
+  },
+  "frontend": {
+    "targetedUnitTests": 25,
+    "knowledgeBrowserTests": 7,
+    "bm25FallbackBrowserRetest": "PASS",
+    "typecheck": "PASS",
+    "eslint": "PASS"
+  },
+  "benchmark": {
+    "documents": 25,
+    "cases": 57,
+    "answerableCases": 55,
+    "unanswerableCases": 2,
+    "recallAt5": 1.0,
+    "mrrAt5": 1.0,
+    "ndcgAt5": 1.0,
+    "noEvidenceAccuracy": 1.0,
+    "generationQuality": "NOT_EVALUATED",
+    "report": "docs/evals/results/rag-eval-latest.json"
+  },
+  "limitations": [
+    "Synthetic retrieval regression data does not establish production accuracy or generated-answer quality.",
+    "PDF parsing has file, page and output limits but no separate-process hard memory isolation.",
+    "Scanned PDF requires prior OCR; DOCX extracts main body and tables.",
+    "BM25 index is built per request; large-scale performance has not been accepted.",
+    "Existing running service was not restarted; real MySQL/model deployment was not exercised in this task."
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "validatedAt": "2026-11-06T10:46:11.642Z",
+  "backend": {
+    "tests": 345,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "lineCoverage": {
+    "covered": 4556,
+    "lines": 5076,
+    "ratio": 0.8975571315996848
+  },
+  "frontend": {
+    "unitTests": 69,
+    "mockedBrowserTests": 20,
+    "typecheck": true,
+    "lint": true,
+    "build": true
+  },
+  "newTests": {
+    "adaptiveFlow": 11,
+    "plannerUnit": 19,
+    "plannerReal": 1,
+    "realPlannerRounds": 3,
+    "selectedTools": 5
+  },
+  "database": {
+    "migration": "19",
+    "projectTables": 35,
+    "columns": 306,
+    "foreignKeys": 26,
+    "commentsAndInnoDbVerified": true
+  },
+  "jar": "alert-service/.build-adaptive/alert-service-0.1.0-SNAPSHOT-exec.jar",
+  "jarSha256": "e4bb35a6b2440a1fda54e996f832a4aefad74db720729cc9b3ee3d9cf6730d23",
+  "realSmoke": {
+    "runId": "fb6eeeb2a3bc4f498853832ff610f437",
+    "status": "PARTIAL",
+    "selectedTools": [
+      "query_metrics",
+      "health_check"
+    ],
+    "toolReservations": 3,
+    "modelReservations": 2,
+    "cleanupComplete": true
+  },
+  "adaptiveDefaultEnabled": false,
+  "deployedToRunningBackend": false,
+  "notificationsSent": 0,
+  "limitations": [
+    "One model plan followed by server evidence branches, not iterative model replanning",
+    "Each tool at most once; server-controlled arguments",
+    "Real smoke uses keyword knowledge and SELF, no external monitoring or vector retrieval",
+    "Existing active sessions require frozen profile match"
+  ],
+  "log": ".local/adaptive-full-verify.log"
+}

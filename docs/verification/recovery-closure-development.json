@@ -1,0 +1,58 @@
+{
+  "validatedAt": "2026-11-07T06:25:33.396Z",
+  "backend": {
+    "tests": 435,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "lineCoverage": {
+    "covered": 5602,
+    "lines": 6228,
+    "ratio": 0.8994861913937059
+  },
+  "frontend": {
+    "unitTests": 94,
+    "mockedBrowserTests": 28,
+    "typecheck": true,
+    "lint": true,
+    "build": true
+  },
+  "newRecoveryTests": {
+    "flow": 43,
+    "evaluator": 14,
+    "recurrence": 4,
+    "total": 61
+  },
+  "mysqlReliabilityTests": 5,
+  "database": {
+    "migrations": [
+      "22",
+      "23"
+    ],
+    "projectTables": 46,
+    "columns": 437,
+    "foreignKeys": 42,
+    "innodbAndChineseCommentsVerified": true
+  },
+  "realSmoke": {
+    "runId": "3ace6e83f32d4e589322ca24f332ed94",
+    "result": "UNKNOWN",
+    "errorCode": "RECOVERY_SOURCE_UNAVAILABLE",
+    "unknownCannotResolve": true,
+    "cleanupComplete": true
+  },
+  "jar": "alert-service/.build-recovery/alert-service-0.1.0-SNAPSHOT-exec.jar",
+  "jarSha256": "e6737ba56a751466d86ab48b4fb0a3f0de102e087460631e910b3f945e6660e5",
+  "deployedToRunningBackend": false,
+  "notificationsSent": 0,
+  "limitations": [
+    "Real external Prometheus not connected; PASS path tested using explicitly mocked ToolConnector outcomes",
+    "SELF or MOCK cannot prove recovery PASS",
+    "Single metric rule per check, no multi-metric combined policy",
+    "No MANUAL_OVERRIDE approval path",
+    "No Seata cross-service transaction validation",
+    "No postmortem review or knowledge backfill yet"
+  ],
+  "log": ".local/recovery-full-verify-final.log"
+}

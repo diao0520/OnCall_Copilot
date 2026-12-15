@@ -1,0 +1,17 @@
+{
+  "validatedAt": "2026-10-31T04:31:57.877Z",
+  "tables": 33,
+  "columns": 279,
+  "foreignKeys": 24,
+  "flywayVersions": [
+    "15",
+    "16"
+  ],
+  "allProjectInnoDb": true,
+  "notificationCounts": [
+    "SENT\t1",
+    "SUPPRESSED\t10"
+  ],
+  "formalNotificationEnabled": true,
+  "toolsEnabled": true
+}

@@ -1,0 +1,21 @@
+version	script	success
+1	V1__alert_incident_outbox.sql	1
+2	V2__require_innodb_and_foreign_keys.sql	1
+3	V3__messaging_claims_and_consumer_groups.sql	1
+4	V4__notification_tasks.sql	1
+5	V5__skywalking_source_and_reliability_audit.sql	1
+ENGINE	table_count
+InnoDB	17
+foreign_keys
+8
+leftover_guard_index
+0
+leftover_blocker
+0
+service	event_id	status
+mqfail-8a346b08b68546a99a4b6cb105f013db	0c585f93-5bf6-46aa-b679-e9e6b0277236	PUBLISHED
+service	alert_count	related_events	deliveries	notification_tasks
+smoke-92cdc8f7-0c1e-44b0-9d11-60793dfa5193	1	1	1000	1
+smoke-92cdc8f7-0c1e-44b0-9d11-60793dfa5193-multi	50	50	50	1
+
+Broker retained DLQ evidence: ONCALL_QUERY_COUNT=1

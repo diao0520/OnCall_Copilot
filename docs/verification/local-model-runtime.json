@@ -1,0 +1,14 @@
+{
+  "chatModel": "qwen3:1.7b",
+  "milvusValidated": false,
+  "dimension": 1024,
+  "embeddingModel": "qwen3-embedding:0.6b",
+  "runtimeVersion": "0.40.13",
+  "chatLatencyMs": 8282,
+  "kind": "REAL_LOCAL_MODELS",
+  "runtime": "ollama",
+  "validatedAt": "2026-10-30T12:45:07.3239242Z",
+  "cloudCalled": false,
+  "embeddingLatencyMs": 1194,
+  "chatResponseReceived": true
+}

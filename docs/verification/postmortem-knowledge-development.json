@@ -1,0 +1,58 @@
+{
+  "validatedAt": "2026-11-07T07:15:35.771Z",
+  "backend": {
+    "tests": 474,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "lineCoverage": {
+    "covered": 6079,
+    "lines": 6740,
+    "ratio": 0.9019287833827894
+  },
+  "newPostmortemIntegrationTests": 39,
+  "frontend": {
+    "unitTests": 103,
+    "mockedBrowserTests": 33,
+    "typecheck": true,
+    "lint": true,
+    "build": true
+  },
+  "database": {
+    "flywayVersions": [
+      "24",
+      "25"
+    ],
+    "projectTables": 50,
+    "columns": 473,
+    "foreignKeys": 47,
+    "innodbAndChineseComments": true
+  },
+  "mysqlReliabilityTests": 5,
+  "realSmoke": {
+    "runId": "777da618def64432adf0b8ec529a8a1b",
+    "realEmbedding": true,
+    "realMilvus": true,
+    "dimension": 1024,
+    "keywordAndDenseAfterReady": true,
+    "withdrawalBlocksAllStrategies": true,
+    "cleanupComplete": true,
+    "mockMonitoring": true,
+    "realBusinessRecovery": false
+  },
+  "jar": "alert-service/.build-postmortem/alert-service-0.1.0-SNAPSHOT-exec.jar",
+  "jarSha256": "ac1ec5bed0728e6ebd002c7991fea2062172c5ac26722e9c55875a049cc89fb0",
+  "deployedToRunningBackend": false,
+  "notificationsSent": 0,
+  "limitations": [
+    "Deterministic source-record draft, no AI draft generation",
+    "Free-text action items, no independent owner/deadline workflow",
+    "Local roles and scope, no full team RBAC",
+    "No Seata cross-service validation",
+    "Real business monitoring still not connected",
+    "Generic independent historical POSTMORTEM upload retains prior knowledge policy"
+  ],
+  "regressionRepair": "Recovery window truncated to database microsecond precision and test samples include window endpoint; no relaxation of evaluation thresholds",
+  "log": ".local/postmortem-full-verify-final.log"
+}

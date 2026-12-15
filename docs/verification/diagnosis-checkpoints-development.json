@@ -1,0 +1,45 @@
+{
+  "validatedAt": "2026-11-06T09:55:06.524Z",
+  "scope": "Fixed read-only pipeline persistent checkpoints, not adaptive Agent Graph",
+  "backend": {
+    "tests": 309,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "lineCoverage": {
+    "covered": 4335,
+    "total": 4844,
+    "ratio": 0.8949215524360034
+  },
+  "frontend": {
+    "unitTests": 61,
+    "mockedBrowserTests": 19,
+    "typecheck": true,
+    "lint": true,
+    "build": true
+  },
+  "newGraphIntegrationTests": 16,
+  "database": {
+    "flywayVersions": [
+      "17",
+      "18"
+    ],
+    "projectTables": 35,
+    "columns": 305,
+    "foreignKeys": 26,
+    "innodbAndComments": true
+  },
+  "localModelTests": 2,
+  "notificationSentByThisRun": false,
+  "runtimeDeployment": false,
+  "jar": "alert-service/.build-graph/alert-service-0.1.0-SNAPSHOT-exec.jar",
+  "jarSha256": "5ce6bae6c93b487dede3df6c8643483df7843baf63131c8091ead9d7d232d750",
+  "log": ".local/graph-full-verify-final.log",
+  "limitations": [
+    "Fixed five-tool batch reservations, no adaptive tool selection",
+    "Unknown in-flight requests interrupted, no automatic replay",
+    "Deadline or lost lease rejects late report",
+    "Frontend browser tests use mocked API responses"
+  ]
+}
