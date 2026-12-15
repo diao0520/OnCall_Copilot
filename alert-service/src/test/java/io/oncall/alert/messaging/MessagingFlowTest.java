@@ -1,5 +1,26 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.messaging;
 
+import io.oncall.alert.policy.NotificationPolicy;
+import io.oncall.alert.reliability.OutboxDispatcher;
+import io.oncall.alert.incident.IncidentAggregator;
+import io.oncall.alert.incident.IncidentRepository;
+import io.oncall.alert.ingest.AlertIngestion;
+import io.oncall.alert.ingest.GenericAlert;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -9,12 +30,7 @@ import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
 
 import io.micrometer.core.instrument.MeterRegistry;
-import io.oncall.alert.AlertIngestion;
-import io.oncall.alert.GenericAlert;
-import io.oncall.alert.IncidentAggregator;
-import io.oncall.alert.OutboxDispatcher;
-import io.oncall.alert.TraceContext;
-import io.oncall.alert.notification.NotificationPolicy;
+import io.oncall.alert.platform.TraceContext;
 import io.oncall.alert.notification.NotificationProperties;
 import io.oncall.alert.notification.NotificationSender;
 import io.oncall.alert.notification.NotificationWorker;
@@ -51,6 +67,7 @@ import org.springframework.transaction.PlatformTransactionManager;
     })
 class MessagingFlowTest {
   @Autowired JdbcTemplate jdbc;
+  @Autowired io.oncall.alert.incident.IncidentRepository incidents;
   @Autowired AlertOutbox alertOutbox;
   @Autowired PlatformTransactionManager transactions;
   @Autowired NotificationPolicy notificationPolicy;
@@ -461,7 +478,7 @@ class MessagingFlowTest {
             p.consumeTimeoutSeconds());
     var next =
         new MessageConsumer(
-            jdbc, alertOutbox, aggregator, mapper, nextProperties, transactionManager, meters);
+            incidents, alertOutbox, aggregator, mapper, nextProperties, transactionManager, meters);
     assertThat(next.consume(envelope)).isEqualTo(MessageConsumer.Result.PROCESSED);
     assertThat(count("processed_event")).isEqualTo(2);
     assertThat(count("incident_alert_rel")).isEqualTo(1);
@@ -487,7 +504,13 @@ class MessagingFlowTest {
             1);
     var timed =
         new MessageConsumer(
-            jdbc, alertOutbox, aggregator, mapper, timeoutProperties, transactionManager, meters);
+            incidents,
+            alertOutbox,
+            aggregator,
+            mapper,
+            timeoutProperties,
+            transactionManager,
+            meters);
     doAnswer(
             call -> {
               call.callRealMethod();

@@ -59,6 +59,7 @@ processed_event=messaging
 recovery_check=recovery
 recovery_observation=recovery
 recovery_override=recovery
+incident_force_close_request=recovery
 recovery_rule_version=recovery
 reliability_audit=reliability
 ticket_outbox=tickets

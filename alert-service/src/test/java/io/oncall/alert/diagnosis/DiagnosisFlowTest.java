@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.diagnosis;
 
 import static org.assertj.core.api.Assertions.*;
@@ -45,6 +60,7 @@ class DiagnosisFlowTest {
   @Autowired ObjectMapper mapper;
   @Autowired DiagnosisWorker worker;
   @Autowired DiagnosisService service;
+  @Autowired DiagnosisApprovalGateway approvals;
   @Autowired io.micrometer.core.instrument.MeterRegistry meters;
   @Autowired KnowledgeWorker knowledgeWorker;
   @MockitoBean DiagnosisModelGateway gateway;
@@ -94,7 +110,16 @@ class DiagnosisFlowTest {
         body == null
             ? get(path)
             : post(path).contentType("application/json").content(mapper.writeValueAsString(body));
-    b.with(httpBasic("admin", "test-admin-password")).header("X-OnCall-Client", "web");
+    return request(b, key, "admin", status);
+  }
+
+  private JsonNode request(
+      org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder b,
+      String key,
+      String user,
+      int status)
+      throws Exception {
+    b.with(httpBasic(user, "test-" + user + "-password")).header("X-OnCall-Client", "web");
     if (key != null) b.header("Idempotency-Key", incident + key);
     var result = mvc.perform(b).andReturn().getResponse();
     assertThat(result.getStatus()).as(result.getContentAsString()).isEqualTo(status);
@@ -218,6 +243,158 @@ class DiagnosisFlowTest {
             doc.path("version").asLong()),
         200);
     return id;
+  }
+
+  private String startForApproval() throws Exception {
+    publish();
+    when(gateway.generate(any(), anyList()))
+        .thenReturn(
+            mapper.readTree(
+                """
+        {"summary":"Pool pressure","troubleshootingSteps":[{"action":"Check pool capacity"}]}
+        """));
+    String id =
+        request(
+                post("/api/v1/incidents/" + incident + "/diagnoses")
+                    .contentType("application/json")
+                    .content(
+                        """
+                    {"expectedVersion":0,"approvalAssigneeId":"operator"}
+                    """),
+                "graph-approval",
+                "operator",
+                202)
+            .path("sessionId")
+            .asText();
+    worker.dispatch();
+    assertThat(request("/api/v1/diagnoses/" + id, null, null, 200).path("status").asText())
+        .isEqualTo("WAITING_APPROVAL");
+    return id;
+  }
+
+  private String waitingApproval(String id) {
+    return jdbc.queryForObject(
+        "SELECT graph_approval_id FROM diagnosis_session WHERE id=?", String.class, id);
+  }
+
+  @Test
+  void graphResumesOnlyAfterIndependentApprovalAndExecutionRemainsIdempotent() throws Exception {
+    String id = startForApproval();
+    String approval = waitingApproval(id);
+    var graph = request("/api/v1/diagnoses/" + id + "/steps", null, null, 200);
+    assertThat(graph.path("node").asText()).isEqualTo("APPROVAL_GATE");
+    assertThat(graph.path("status").asText()).isEqualTo("WAITING_APPROVAL");
+    worker.dispatch();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM work_order WHERE incident_id=?", Integer.class, incident))
+        .isZero();
+    var decision =
+        Map.of(
+            "action",
+            "APPROVE",
+            "expectedVersion",
+            0,
+            "reason",
+            "Verified",
+            "editedPayload",
+            Map.of(
+                "title",
+                "Reviewed",
+                "solutionProposal",
+                "Reviewed steps",
+                "assigneeId",
+                "operator"));
+    String path = "/api/v1/approvals/" + approval + "/decisions";
+    request(
+        post(path).contentType("application/json").content(mapper.writeValueAsString(decision)),
+        "unauthorized",
+        "operator",
+        403);
+    var approved = request(path, "approve", decision, 200);
+    assertThat(request(path, "approve", decision, 200).path("approvedVersion"))
+        .isEqualTo(approved.path("approvedVersion"));
+    assertThat(approved.at("/originalPayload/solutionProposal").asText())
+        .contains("Check pool capacity");
+    assertThat(approved.at("/approvedPayload/title").asText()).isEqualTo("Reviewed");
+    assertThat(
+            jdbc.queryForList(
+                "SELECT status FROM diagnosis_event WHERE session_id=? ORDER BY sequence_id",
+                String.class,
+                id))
+        .containsSubsequence("WAITING_APPROVAL", "RUNNING", "COMPLETED");
+    var execute =
+        Map.of("approvalId", approval, "approvedVersion", approved.path("approvedVersion").asInt());
+    var order = request("/api/v1/work-orders", "execute-graph", execute, 200);
+    assertThat(
+            request("/api/v1/work-orders", "execute-graph-retry", execute, 200).path("workOrderId"))
+        .isEqualTo(order.path("workOrderId"));
+    verify(gateway, times(1)).generate(any(), anyList());
+  }
+
+  @Test
+  void expiredGraphApprovalFinalizesPartialWithoutReplayingDiagnosis() throws Exception {
+    String id = startForApproval();
+    String approval = waitingApproval(id);
+    jdbc.update(
+        "UPDATE approval_request SET expires_at=? WHERE id=?",
+        Timestamp.from(Instant.now().minusSeconds(1)),
+        approval);
+    approvals.expireWaiting();
+    var diagnosis = request("/api/v1/diagnoses/" + id, null, null, 200);
+    assertThat(diagnosis.path("status").asText()).isEqualTo("PARTIAL");
+    assertThat(diagnosis.path("errorCode").asText()).isEqualTo("APPROVAL_EXPIRED");
+    request(
+        "/api/v1/work-orders",
+        "expired-execute",
+        Map.of("approvalId", approval, "approvedVersion", 1),
+        409);
+    verify(gateway, times(1)).generate(any(), anyList());
+  }
+
+  @Test
+  void revokedDraftIsHiddenWhileReviewersCanRejectAndLateExecutionFails() throws Exception {
+    String id = startForApproval();
+    String approval = waitingApproval(id);
+    jdbc.update("UPDATE kb_document SET deprecated=TRUE");
+    String path = "/api/v1/approvals/" + approval;
+    var redacted = request(path, null, null, 200);
+    assertThat(redacted.path("errorCode").asText()).isEqualTo("EVIDENCE_REVOKED");
+    assertThat(redacted.toString()).doesNotContain("Pool pressure", "Check pool capacity");
+    request(
+        path + "/decisions",
+        "revoked-approve",
+        Map.of("action", "APPROVE", "expectedVersion", 0, "reason", "Attempted"),
+        409);
+    request(
+        path + "/decisions",
+        "revoked-reject",
+        Map.of("action", "REJECT", "expectedVersion", 0, "reason", "Evidence withdrawn"),
+        200);
+    var diagnosis = request("/api/v1/diagnoses/" + id, null, null, 200);
+    assertThat(diagnosis.path("status").asText()).isEqualTo("PARTIAL");
+    assertThat(diagnosis.path("report").isNull()).isTrue();
+    request(
+        "/api/v1/work-orders",
+        "rejected-execute",
+        Map.of("approvalId", approval, "approvedVersion", 1),
+        409);
+    verify(gateway, times(1)).generate(any(), anyList());
+  }
+
+  @Test
+  void cancellingWaitingDiagnosisCancelsItsApproval() throws Exception {
+    String id = startForApproval();
+    String approval = waitingApproval(id);
+    var cancelled = request("/api/v1/diagnoses/" + id + "/cancel", null, Map.of(), 200);
+    assertThat(cancelled.path("status").asText()).isEqualTo("CANCELLED");
+    assertThat(request("/api/v1/approvals/" + approval, null, null, 200).path("status").asText())
+        .isEqualTo("CANCELLED");
+    request(
+        "/api/v1/approvals/" + approval + "/decisions",
+        "late-cancelled",
+        Map.of("action", "APPROVE", "expectedVersion", 0, "reason", "Late"),
+        409);
   }
 
   @Test

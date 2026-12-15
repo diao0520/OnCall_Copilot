@@ -1,5 +1,23 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Lice
+
+nsed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.knowledge;
 
+import io.oncall.alert.platform.Digests;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -161,6 +179,46 @@ class KnowledgeFlowTest {
                 .path("status")
                 .asText())
         .isEqualTo("SUCCEEDED");
+  }
+
+  @Test
+  void persistsMoreThanTwentyChunksWithSourceOrderAndHashes() throws Exception {
+    StringBuilder markdown = new StringBuilder();
+    for (int i = 1; i <= 25; i++) {
+      markdown
+          .append("# Section ")
+          .append(i)
+          .append("\nPool checks for section ")
+          .append(i)
+          .append('\n');
+    }
+    var accepted = create(upload(markdown.toString()));
+    worker.dispatch();
+    String version = accepted.path("versionId").asText();
+    var chunks =
+        jdbc.query(
+            """
+        SELECT chunk_no,start_line,end_line,text_content,text_sha256
+        FROM kb_chunk_meta WHERE document_version_id=? ORDER BY chunk_no
+        """,
+            (row, index) -> {
+              int expected = index + 1;
+              String content =
+                  "# Section " + expected + "\nPool checks for section " + expected + "\n";
+              assertThat(row.getInt("chunk_no")).isEqualTo(expected);
+              assertThat(row.getInt("start_line")).isEqualTo(index * 2 + 1);
+              assertThat(row.getInt("end_line")).isEqualTo(expected * 2);
+              assertThat(row.getString("text_content")).isEqualTo(content);
+              assertThat(row.getString("text_sha256"))
+                  .isEqualTo(io.oncall.alert.platform.Digests.sha256(content));
+              return content;
+            },
+            version);
+    assertThat(chunks).hasSize(25);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT chunk_count FROM kb_document_version WHERE id=?", Integer.class, version))
+        .isEqualTo(25);
   }
 
   @Test

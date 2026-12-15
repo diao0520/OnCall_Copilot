@@ -1,5 +1,22 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert;
 
+import io.oncall.alert.reliability.OutboxDispatcher;
+import io.oncall.alert.incident.IncidentAggregator;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -12,6 +29,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -244,6 +262,47 @@ class AlertFlowTest {
     assertThat(jdbc.queryForObject("SELECT version FROM incident WHERE id=?", Integer.class, id))
         .isEqualTo(1);
     assertThat(count("incident_timeline")).isEqualTo(before + 1);
+  }
+
+  @Test
+  void onlyOwnerOrAdminCanReleaseAcknowledgementAndPreserveFirstAckTime() throws Exception {
+    String id = createIncident("release-ack", "order-service", "dev");
+    assertThat(transition(id, "ACKNOWLEDGE", 0).getResponse().getStatus()).isEqualTo(200);
+    var acknowledgedAt =
+        jdbc.queryForObject("SELECT acknowledged_at FROM incident WHERE id=?", Timestamp.class, id);
+    assertThat(acknowledgedAt).isNotNull();
+    assertThat(transition(id, "RELEASE_ACKNOWLEDGEMENT", 1, "operator").getResponse().getStatus())
+        .isEqualTo(403);
+    var rejected = transition(id, "CLOSE", 1, "operator").getResponse();
+    assertThat(rejected.getStatus()).isEqualTo(409);
+    assertThat(mapper.readTree(rejected.getContentAsString()).at("/data/allowedActions/0").asText())
+        .isEqualTo("START_INVESTIGATION");
+    assertThat(mapper.readTree(rejected.getContentAsString()).at("/data/allowedActions").size())
+        .isEqualTo(1);
+    jdbc.update("UPDATE incident SET owner_id=? WHERE id=?", "operator", id);
+    assertThat(transition(id, "RELEASE_ACKNOWLEDGEMENT", 1, "operator").getResponse().getStatus())
+        .isEqualTo(200);
+    assertThat(transition(id, "RELEASE_ACKNOWLEDGEMENT", 1).getResponse().getStatus())
+        .isEqualTo(409);
+    assertThat(transition(id, "RELEASE_ACKNOWLEDGEMENT", 2).getResponse().getStatus())
+        .isEqualTo(409);
+    assertThat(jdbc.queryForObject("SELECT status FROM incident WHERE id=?", String.class, id))
+        .isEqualTo("OPEN");
+    assertThat(jdbc.queryForObject("SELECT assignee_id FROM incident WHERE id=?", String.class, id))
+        .isNull();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM incident_timeline WHERE incident_id=? AND event_type=? AND actor_id=?",
+                Integer.class,
+                id,
+                "ACK_RELEASED",
+                "operator"))
+        .isEqualTo(1);
+    assertThat(transition(id, "ACKNOWLEDGE", 2).getResponse().getStatus()).isEqualTo(200);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT acknowledged_at FROM incident WHERE id=?", Timestamp.class, id))
+        .isEqualTo(acknowledgedAt);
   }
 
   @Test
@@ -611,9 +670,14 @@ class AlertFlowTest {
   }
 
   private MvcResult transition(String id, String action, int version) throws Exception {
+    return transition(id, action, version, "admin");
+  }
+
+  private MvcResult transition(String id, String action, int version, String username)
+      throws Exception {
     return mvc.perform(
             post("/api/v1/incidents/" + id + "/transitions")
-                .with(httpBasic("admin", "test-admin-password"))
+                .with(httpBasic(username, "test-" + username + "-password"))
                 .header("X-OnCall-Client", "web")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(

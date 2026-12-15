@@ -1,5 +1,23 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert;
 
+import io.oncall.alert.incident.IncidentAggregator;
+import io.oncall.alert.ingest.AlertIngestion;
+import io.oncall.alert.ingest.GenericAlert;
 import static org.assertj.core.api.Assertions.*;
 
 import io.oncall.alert.messaging.MessageConsumer;
@@ -131,20 +149,28 @@ class MySqlReliabilityTest {
       try {
         assertThat(firstWrote.await(5, TimeUnit.SECONDS)).isTrue();
         var sameCommit = executor.submit(() -> consumer.consume(same));
-        int waiting = 0;
-        for (int attempt = 0; attempt < 60 && waiting == 0; attempt++) {
+        String schema = jdbc.queryForObject("SELECT DATABASE()", String.class);
+        boolean waiting = false;
+        for (int attempt = 0; attempt < 100 && !waiting && !sameCommit.isDone(); attempt++) {
+          // MySQL 8.0.12 的带过滤聚合查询漏报了无过滤快照中可见的等待行。
           waiting =
-              jdbc.queryForObject(
-                  """
-              SELECT COUNT(*) FROM performance_schema.data_lock_waits w
-              JOIN performance_schema.data_locks l
-                ON l.ENGINE=w.ENGINE AND l.ENGINE_LOCK_ID=w.REQUESTING_ENGINE_LOCK_ID
-              WHERE l.OBJECT_SCHEMA=DATABASE() AND l.OBJECT_NAME='aggregation_lock'
-              """,
-                  Integer.class);
-          if (waiting == 0) Thread.sleep(20);
+              jdbc
+                  .queryForList(
+                      """
+                  SELECT l.OBJECT_SCHEMA,l.OBJECT_NAME,l.LOCK_STATUS
+                  FROM performance_schema.data_lock_waits w
+                  LEFT JOIN performance_schema.data_locks l
+                    ON l.ENGINE=w.ENGINE AND l.ENGINE_LOCK_ID=w.REQUESTING_ENGINE_LOCK_ID
+                  """)
+                  .stream()
+                  .anyMatch(
+                      lock ->
+                          schema.equals(lock.get("OBJECT_SCHEMA"))
+                              && "aggregation_lock".equals(lock.get("OBJECT_NAME"))
+                              && "WAITING".equals(lock.get("LOCK_STATUS")));
+          if (!waiting) Thread.sleep(20);
         }
-        assertThat(waiting).isPositive();
+        assertThat(waiting).as("同组消费者等待本库的分组锁").isTrue();
         var otherCommit = executor.submit(() -> consumer.consume(other));
         assertThat(otherCommit.get(5, TimeUnit.SECONDS))
             .isEqualTo(MessageConsumer.Result.PROCESSED);
@@ -210,14 +236,14 @@ class MySqlReliabilityTest {
         jdbc.queryForList(
             "SELECT ENGINE FROM information_schema.tables WHERE table_schema=DATABASE()",
             String.class);
-    assertThat(engines).hasSize(71).allMatch(engine -> engine.equalsIgnoreCase("InnoDB"));
+    assertThat(engines).hasSize(73).allMatch(engine -> engine.equalsIgnoreCase("InnoDB"));
     assertThat(jdbc.queryForObject("SELECT @@session.default_storage_engine", String.class))
         .isEqualToIgnoringCase("InnoDB");
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE()",
                 Integer.class))
-        .isEqualTo(60);
+        .isEqualTo(62);
   }
 
   @Test
@@ -338,7 +364,7 @@ class MySqlReliabilityTest {
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME<>'flyway_schema_history'",
                 Integer.class))
-        .isEqualTo(70);
+        .isEqualTo(72);
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME<>'flyway_schema_history' AND TRIM(TABLE_COMMENT)=''",
@@ -348,7 +374,7 @@ class MySqlReliabilityTest {
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.columns WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME<>'flyway_schema_history'",
                 Integer.class))
-        .isEqualTo(655);
+        .isEqualTo(695);
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.columns WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME<>'flyway_schema_history' AND TRIM(COLUMN_COMMENT)=''",

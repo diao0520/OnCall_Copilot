@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.recovery;
 
 import static org.assertj.core.api.Assertions.*;
@@ -88,6 +103,202 @@ class RecoveryFlowTest {
     var result = call(path, method, body, user, key);
     assertThat(result.status()).as(result.root().toString()).isEqualTo(status);
     return result.data();
+  }
+
+  @Test
+  void forceCloseRequiresIndependentApprovalAndCommitsOneTimelineEvent() throws Exception {
+    String id = incidentWithoutWorkOrder();
+    String path = forceClosePath(id);
+    var body = forceCloseRequest();
+    String requestKey = key();
+    var pending = ok(path, "POST", body, "operator", requestKey, 200);
+    String approval = pending.path("id").asText();
+    assertThat(pending.path("status").asText()).isEqualTo("PENDING");
+    assertThat(ok(path, "POST", body, "operator", requestKey, 200).path("id").asText())
+        .isEqualTo(approval);
+    assertThat(call(path, "POST", body, "operator", key()).code())
+        .isEqualTo("INCIDENT_FORCE_CLOSE_PENDING");
+    String decisionPath = path + "/" + approval + "/decisions";
+    assertThat(call(decisionPath, "POST", forceDecision("APPROVE"), "operator", key()).status())
+        .isEqualTo(403);
+    String decisionKey = key();
+    var approved = ok(decisionPath, "POST", forceDecision("APPROVE"), "admin", decisionKey, 200);
+    assertThat(approved.path("status").asText()).isEqualTo("APPROVED");
+    assertThat(approved.path("reviewer").asText()).isEqualTo("admin");
+    assertThat(approved.path("risk").asText()).isEqualTo("Residual risk");
+    assertThat(ok(decisionPath, "POST", forceDecision("APPROVE"), "admin", decisionKey, 200))
+        .isEqualTo(approved);
+    assertThat(currentIncident(id).path("status").asText()).isEqualTo("CLOSED");
+    assertThat(currentIncident(id).path("version").asLong()).isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM active_incident_group WHERE incident_id=?",
+                Integer.class,
+                id))
+        .isZero();
+    assertThat(
+            jdbc.queryForList(
+                "SELECT event_type FROM incident_timeline WHERE incident_id=? ORDER BY sequence_id",
+                String.class,
+                id))
+        .containsExactly("INCIDENT_FORCE_CLOSE_REQUESTED", "INCIDENT_FORCE_CLOSED");
+    assertThat(
+            jdbc.queryForObject("SELECT resolved_at FROM incident WHERE id=?", Timestamp.class, id))
+        .isNull();
+    assertThat(
+            call(
+                    path,
+                    "POST",
+                    Map.of(
+                        "expectedIncidentVersion",
+                        1,
+                        "reason",
+                        "Repeated",
+                        "risk",
+                        "Residual risk",
+                        "customerImpact",
+                        "No ongoing impact"),
+                    "operator",
+                    key())
+                .code())
+        .isEqualTo("TRANSITION_NOT_ALLOWED");
+  }
+
+  @Test
+  void forceCloseNeverSkipsAnOpenWorkOrderOrFiringSignal() throws Exception {
+    String selfIncident = incidentWithoutWorkOrder();
+    String selfPath = forceClosePath(selfIncident);
+    String selfRequest =
+        ok(selfPath, "POST", forceCloseRequest(), "admin", key(), 200).path("id").asText();
+    assertThat(
+            call(
+                    selfPath + "/" + selfRequest + "/decisions",
+                    "POST",
+                    forceDecision("APPROVE"),
+                    "admin",
+                    key())
+                .code())
+        .isEqualTo("INCIDENT_FORCE_CLOSE_SELF_APPROVAL");
+
+    var blocked = new java.util.HashMap<>(forceCloseRequest());
+    blocked.put("expectedIncidentVersion", currentIncident(incident).path("version").asLong());
+    assertThat(call(forceClosePath(incident), "POST", blocked, "operator", key()).code())
+        .isEqualTo("RECOVERY_ACTIVE_WORK_ORDERS");
+
+    String id = incidentWithoutWorkOrder();
+    String path = forceClosePath(id);
+    var pending = ok(path, "POST", forceCloseRequest(), "operator", key(), 200);
+    String decisionPath = path + "/" + pending.path("id").asText() + "/decisions";
+    jdbc.update(
+        """
+        INSERT INTO alert_signal(signal_key,incident_id,latest_status,latest_occurred_at)
+        VALUES (?,?,?,CURRENT_TIMESTAMP)
+        """,
+        key(),
+        id,
+        "FIRING");
+    assertThat(call(decisionPath, "POST", forceDecision("APPROVE"), "admin", key()).code())
+        .isEqualTo("RECOVERY_ACTIVE_ALERTS");
+    assertThat(currentIncident(id).path("status").asText()).isEqualTo("OPEN");
+    assertThat(
+            ok(decisionPath, "POST", forceDecision("REJECT"), "admin", key(), 200)
+                .path("status")
+                .asText())
+        .isEqualTo("REJECTED");
+  }
+
+  @Test
+  void forceCloseRejectsStaleAndExpiredReviewAndRollsBackOnAuditFailure() throws Exception {
+    String id = incidentWithoutWorkOrder();
+    String path = forceClosePath(id);
+    String approval =
+        ok(path, "POST", forceCloseRequest(), "operator", key(), 200).path("id").asText();
+    String decisionPath = path + "/" + approval + "/decisions";
+    String decisionKey = key();
+    jdbc.update("UPDATE incident SET version=version+1 WHERE id=?", id);
+    assertThat(call(decisionPath, "POST", forceDecision("APPROVE"), "admin", decisionKey).code())
+        .isEqualTo("INCIDENT_VERSION_CONFLICT");
+    jdbc.update(
+        "UPDATE incident_force_close_request SET expires_at=? WHERE id=?",
+        Timestamp.from(Instant.now().minusSeconds(1)),
+        approval);
+    assertThat(ok(path, "GET", null, "admin", null, 200).get(0).path("status").asText())
+        .isEqualTo("EXPIRED");
+    assertThat(call(decisionPath, "POST", forceDecision("APPROVE"), "admin", decisionKey).code())
+        .isEqualTo("INCIDENT_FORCE_CLOSE_NOT_PENDING");
+
+    var refreshed = new java.util.HashMap<>(forceCloseRequest());
+    refreshed.put("expectedIncidentVersion", 1);
+    String updated = ok(path, "POST", refreshed, "operator", key(), 200).path("id").asText();
+    String currentDecisionPath = path + "/" + updated + "/decisions";
+    jdbc.execute(
+        "ALTER TABLE incident_timeline ADD CONSTRAINT injected_force_close_failure "
+            + "CHECK (event_type <> 'INCIDENT_FORCE_CLOSED' OR incident_id <> '"
+            + id
+            + "')");
+    try {
+      assertThat(
+              call(currentDecisionPath, "POST", forceDecision("APPROVE"), "admin", decisionKey)
+                  .status())
+          .isEqualTo(503);
+      assertThat(currentIncident(id).path("status").asText()).isEqualTo("OPEN");
+      assertThat(ok(path, "GET", null, "admin", null, 200).get(0).path("status").asText())
+          .isEqualTo("PENDING");
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT COUNT(*) FROM active_incident_group WHERE incident_id=?",
+                  Integer.class,
+                  id))
+          .isEqualTo(1);
+    } finally {
+      jdbc.execute("ALTER TABLE incident_timeline DROP CONSTRAINT injected_force_close_failure");
+    }
+    assertThat(
+            ok(currentDecisionPath, "POST", forceDecision("APPROVE"), "admin", decisionKey, 200)
+                .path("status")
+                .asText())
+        .isEqualTo("APPROVED");
+  }
+
+  private String forceClosePath(String id) {
+    return "/incidents/" + id + "/force-close-requests";
+  }
+
+  private JsonNode currentIncident(String id) throws Exception {
+    return ok("/incidents/" + id, "GET", null, "admin", null, 200);
+  }
+
+  private Map<String, Object> forceCloseRequest() {
+    return Map.of(
+        "expectedIncidentVersion",
+        0,
+        "reason",
+        "Emergency exception",
+        "risk",
+        "Residual risk",
+        "customerImpact",
+        "No ongoing impact");
+  }
+
+  private Map<String, String> forceDecision(String action) {
+    return Map.of("decision", action, "reason", "Reviewed independently");
+  }
+
+  private String incidentWithoutWorkOrder() {
+    String id = key(), group = key();
+    var now = Timestamp.from(Instant.now());
+    jdbc.update(
+        """
+      INSERT INTO incident(id,group_key,title,severity,status,service,environment,cluster_name,
+          namespace_name,alert_count,version,first_occurred_at,last_observed_at)
+      VALUES (?,?,'Force close fixture','SEV2','OPEN','order-service','dev','isolated','recovery',0,0,?,?)
+      """,
+        id,
+        group,
+        now,
+        now);
+    jdbc.update("INSERT INTO active_incident_group(group_key,incident_id) VALUES (?,?)", group, id);
+    return id;
   }
 
   @BeforeEach

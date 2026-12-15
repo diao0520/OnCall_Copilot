@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.knowledge.vector;
 
 import static org.assertj.core.api.Assertions.*;
@@ -19,7 +34,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(
     properties = {
@@ -48,6 +65,8 @@ class VectorIndexFlowTest {
   @Autowired KnowledgeWorker chunker;
   @Autowired VectorIndexService indexes;
   @Autowired VectorIndexWorker worker;
+  @Autowired ManagedPostmortemKnowledge managedKnowledge;
+  @Autowired PlatformTransactionManager transactionManager;
   @MockBean EmbeddingClient embedding;
   @MockBean MilvusVectorStore store;
   @SpyBean VectorProperties properties;
@@ -393,6 +412,49 @@ class VectorIndexFlowTest {
   }
 
   @Test
+  void lateRemoteWriteAfterPostmortemWithdrawalGetsCompensatedAgain() {
+    var doc = document("order-service", "dev", "SCOPE");
+    var index = enqueue(doc);
+    String postmortemId = UUID.randomUUID().toString();
+    jdbc.update(
+        "UPDATE kb_document SET managed_postmortem_id=? WHERE id=?", postmortemId, doc.docId());
+
+    var remoteHasVectors = new java.util.concurrent.atomic.AtomicBoolean();
+    doAnswer(
+            call -> {
+              remoteHasVectors.set(false);
+              return null;
+            })
+        .when(store)
+        .deleteVersion(doc.versionId());
+    doAnswer(
+            call -> {
+              new TransactionTemplate(transactionManager)
+                  .executeWithoutResult(
+                      tx -> {
+                        managedKnowledge.lock();
+                        managedKnowledge.withdraw(postmortemId);
+                      });
+              worker.dispatch();
+              assertThat(status(index.indexId())).isEqualTo("DELETED");
+              remoteHasVectors.set(true);
+              return null;
+            })
+        .when(store)
+        .upsert(any());
+
+    worker.dispatch();
+
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT deleted_at FROM kb_document WHERE id=?", Timestamp.class, doc.docId()))
+        .isNull();
+    assertThat(status(index.indexId())).isEqualTo("DELETED");
+    assertThat(remoteHasVectors.get()).isFalse();
+    verify(store, times(2)).deleteVersion(doc.versionId());
+  }
+
+  @Test
   void newVersionIndexFailureDoesNotDowngradePreviousReadyVersion() {
     var doc = document("order-service", "dev", "SCOPE");
     var first = enqueue(doc);
@@ -433,13 +495,14 @@ class VectorIndexFlowTest {
         .when(store)
         .deleteVersion(doc.versionId());
     worker.dispatch();
-    assertThat(status(index.indexId())).isEqualTo("DELETED");
+    assertThat(status(index.indexId())).isEqualTo("DELETING");
     assertThat(
             jdbc.queryForObject(
                 "SELECT error_code FROM kb_vector_index WHERE id=?", String.class, index.indexId()))
         .isEqualTo("DELETE_PENDING");
     doNothing().when(store).deleteVersion(doc.versionId());
     worker.dispatch();
+    assertThat(status(index.indexId())).isEqualTo("DELETED");
     assertThat(
             jdbc.queryForObject(
                 "SELECT error_code FROM kb_vector_index WHERE id=?", String.class, index.indexId()))

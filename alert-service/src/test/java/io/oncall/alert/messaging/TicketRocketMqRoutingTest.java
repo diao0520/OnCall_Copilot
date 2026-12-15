@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.messaging;
 
 import static org.assertj.core.api.Assertions.*;
@@ -5,7 +20,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.oncall.alert.TraceContext;
+import io.oncall.alert.platform.TraceContext;
 import java.time.Instant;
 import java.util.List;
 import org.apache.rocketmq.client.producer.DefaultMQProducer;
@@ -33,7 +48,7 @@ class TicketRocketMqRoutingTest {
 
   @Test
   void routesTicketMessagesSeparatelyAndRequiresBrokerConfirmation() throws Exception {
-    var transport = new RocketMqTransport(properties, null, mapper, "tickets", 1, 1);
+    var transport = new RocketMqTransport(properties, null, mapper, "tickets");
     var producer = mock(DefaultMQProducer.class);
     ReflectionTestUtils.setField(transport, "producer", producer);
     var ok = new SendResult();
@@ -74,7 +89,7 @@ class TicketRocketMqRoutingTest {
 
   @Test
   void rejectsTheAlertTopicForTicketEvents() {
-    assertThatThrownBy(() -> new RocketMqTransport(properties, null, mapper, "alerts", 1, 1))
+    assertThatThrownBy(() -> new RocketMqTransport(properties, null, mapper, "alerts"))
         .isInstanceOf(IllegalArgumentException.class);
   }
 }

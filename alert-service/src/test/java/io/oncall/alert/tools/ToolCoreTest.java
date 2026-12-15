@@ -1,8 +1,24 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.tools;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import io.oncall.alert.tools.ToolModels.*;
 import io.oncall.common.BusinessException;
 import java.time.Instant;
@@ -40,6 +56,7 @@ class ToolCoreTest {
   @Autowired ToolEvidenceService evidence;
   @Autowired ToolGuard guard;
   @Autowired JdbcTemplate jdbc;
+  @Autowired MeterRegistry meters;
   @MockitoBean ToolConnector connector;
   final Authentication admin =
       UsernamePasswordAuthenticationToken.authenticated(
@@ -214,7 +231,14 @@ class ToolCoreTest {
   @Test
   void collectionPersistsFiveCallsAndEvidenceWithDurableStages() {
     registry.save(target(true, null), admin);
+    var metricsCalls =
+        meters.counter("oncall.tool.calls", "tool", "query_metrics", "outcome", "SUCCESS");
+    var metricsLatency = meters.timer("oncall.tool.latency", "tool", "query_metrics");
+    double previousCalls = metricsCalls.count();
+    long previousSamples = metricsLatency.count();
     var collected = evidence.collect(session, incident, admin, () -> true);
+    assertThat(metricsCalls.count()).isEqualTo(previousCalls + 1);
+    assertThat(metricsLatency.count()).isEqualTo(previousSamples + 1);
     assertThat(collected).hasSize(5);
     verify(connector, times(5)).execute(any(), any());
     assertThat(evidence.calls(session, admin)).hasSize(5);

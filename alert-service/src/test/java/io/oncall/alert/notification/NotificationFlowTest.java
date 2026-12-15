@@ -1,5 +1,22 @@
+/*
+ * Copyright 2026 mumu
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package io.oncall.alert.notification;
 
+import io.oncall.alert.policy.NotificationPolicy;
+import io.oncall.alert.policy.NotificationStatus;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -320,6 +337,24 @@ class NotificationFlowTest {
         .dispatch();
     assertThat(status()).isEqualTo("DELIVERY_UNCERTAIN");
     assertThat(calls).hasValue(0);
+  }
+
+  @Test
+  void notificationWritesCheckSourceStateAndClaimToken() {
+    enqueue(incident());
+    var notices = new NoticeDeliveryRepository(jdbc);
+    String id = tasks.queryTasks().getFirst().id();
+    String token = UUID.randomUUID().toString();
+    Instant now = Instant.now();
+    assertThat(notices.retry(id, now)).isFalse();
+    assertThat(notices.claim(id, token, now.minusSeconds(1))).isTrue();
+    assertThat(notices.claim(id, UUID.randomUUID().toString(), now.plusSeconds(30))).isFalse();
+    assertThat(notices.retry(id, now)).isFalse();
+    notices.finish(id, UUID.randomUUID().toString(), NotificationStatus.SENT, now, now, null);
+    assertThat(status()).isEqualTo("CLAIMED");
+    notices.expireClaims(now);
+    notices.finish(id, token, NotificationStatus.SENT, now, now, null);
+    assertThat(status()).isEqualTo("DELIVERY_UNCERTAIN");
   }
 
   @Test
