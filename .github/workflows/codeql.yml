@@ -38,7 +38,7 @@ jobs:
       # none 模式不编译，但 CodeQL 要解析 JDK 21 的 record pattern、
       # switch 模式匹配等新语法，仍然必须提供 21 的 JDK。
       - name: 设置 JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
