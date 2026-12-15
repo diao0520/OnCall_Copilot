@@ -6,7 +6,7 @@
 # 运行示例见 compose.yaml 与 docs/DEPLOYMENT.md。
 
 # ---------- 构建阶段 ----------
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 WORKDIR /workspace
 
 # 先只复制 pom，利用层缓存预热依赖；源码改动不会让依赖重新下载。
@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -pl alert-service -am package -DskipTests
 
 # ---------- 运行阶段 ----------
-FROM eclipse-temurin:21-jre-jammy AS runtime
+FROM eclipse-temurin:25-jre-jammy AS runtime
 
 # 容器内以非 root 运行；应用只写 /app/logs 与临时目录。
 RUN groupadd --system --gid 1001 oncall \
