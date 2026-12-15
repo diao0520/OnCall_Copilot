@@ -37,7 +37,7 @@ await rm(join(root,'docs/verification/adaptive-diagnosis-real-smoke.json'),{forc
 const probe=createServer();probe.listen(18097,'127.0.0.1');await once(probe,'listening');await new Promise(resolve=>probe.close(resolve))
 try{
  const sha=createHash('sha256').update(await readFile(jar)).digest('hex')
- child=spawn('D:/Java/jdk-21.0.12/bin/java.exe',['-jar',jar],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']})
+ child=spawn((process.env.JAVA_HOME ? process.env.JAVA_HOME + '/bin/java.exe' : 'java'),['-jar',jar],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']})
  let launchError;child.on('error',e=>{launchError=e})
  for(const stream of [child.stdout,child.stderr])stream.on('data',bytes=>{log=(log+bytes).slice(-30000)})
  await poll(async()=>{try{if(launchError)throw launchError;return(await fetch(base+'/actuator/health',{signal:AbortSignal.timeout(2000)})).ok}catch{return false}},Boolean,'服务启动',60000)

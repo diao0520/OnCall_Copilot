@@ -1,9 +1,9 @@
-﻿#Requires -Version 7.4
+#Requires -Version 7.4
 param([ValidateSet('LOCAL','EXTERNAL')] [string]$Embedding='LOCAL',[ValidateSet('LOCAL','EXTERNAL')] [string]$Llm='LOCAL')
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path -Parent $PSScriptRoot
-$envPath=Join-Path $projectRoot '.env'
-if(-not(Test-Path -LiteralPath $envPath)){throw '请先创建项目.env'}
+$envPath=Join-Path $projectRoot '.local/.env'
+if(-not(Test-Path -LiteralPath $envPath)){throw '请先创建项目.local/.env'}
 $values=@{}
 foreach($line in Get-Content -LiteralPath $envPath -Encoding utf8){if($line-match '^(ONCALL_[A-Z0-9_]+)=(.*)$'){$values[$Matches[1]]=$Matches[2]}}
 if($Embedding-eq'EXTERNAL'){foreach($key in @('ONCALL_EXTERNAL_EMBEDDING_ENDPOINT','ONCALL_EXTERNAL_EMBEDDING_MODEL','ONCALL_EXTERNAL_EMBEDDING_DIMENSION','ONCALL_EXTERNAL_EMBEDDING_REVISION','ONCALL_EXTERNAL_EMBEDDING_COLLECTION')){if(-not$values[$key]){throw "外部Embedding尚未配置：$key"}}}

@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url'
 const root=fileURLToPath(new URL('..',import.meta.url)),runtime=join(root,'.local/http-monitoring-real',randomUUID())
 const binaryRoot=process.env.ONCALL_SMOKE_PROMETHEUS_DIR??join(root,'.local/monitoring/prometheus/prometheus-3.16.0.windows-amd64')
 const promExe=join(binaryRoot,'prometheus.exe'),promtool=join(binaryRoot,'promtool.exe')
-const java=process.env.JAVA_HOME?join(process.env.JAVA_HOME,'bin/java.exe'):'D:/Java/jdk-21.0.12/bin/java.exe'
+const java=process.env.JAVA_HOME?join(process.env.JAVA_HOME,'bin/java.exe'):'java'
 const prom='http://127.0.0.1:19092',demo='http://127.0.0.1:18083',token=randomBytes(32).toString('hex'),children=[],logs=new Map()
 const report={validatedAt:new Date().toISOString(),status:'BLOCKED',realPrometheus:false,controlledDemo:true,productionBusiness:false,mock:false,scrapeIntervalSeconds:1,rateWindowSeconds:60,ports:{prometheus:19092,demo:18083},notificationEnabled:false,formalDatabaseTouched:false,onCallConnectorValidated:false,automatedAlertIngestionValidated:false,skywalkingValidated:false,lokiValidated:false}
 const delay=ms=>new Promise(r=>setTimeout(r,ms)),sha=data=>createHash('sha256').update(data).digest('hex')

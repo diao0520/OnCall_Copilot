@@ -51,7 +51,7 @@ const results = [], documents = [], activeSessions = new Set()
 let app, log = '', ownsCollection = false, proxyListening = false, fatalError = null
 let requests = 0, successfulRequests = 0, readyIndexes = 0, startupError
 const environment = {
-  ...process.env, JAVA_HOME: 'D:/Java/jdk-21.0.12', SERVER_PORT: '18092',
+  ...process.env, ...(process.env.JAVA_HOME ? { JAVA_HOME: process.env.JAVA_HOME } : {}), SERVER_PORT: '18092',
   SPRING_PROFILES_ACTIVE: 'local', SPRING_DATASOURCE_URL: 'jdbc:h2:file:' + join(runtime, 'db').replaceAll('\\', '/') + ';MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE',
   SPRING_DATASOURCE_USERNAME: 'sa', SPRING_DATASOURCE_PASSWORD: '',
   ONCALL_ADMIN_PASSWORD: password, ONCALL_OPERATOR_PASSWORD: operatorPassword, ONCALL_WEBHOOK_SECRET: secret,

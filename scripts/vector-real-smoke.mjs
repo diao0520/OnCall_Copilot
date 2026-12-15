@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 // Only loopback services are used. This checks integration, not retrieval quality.
 const root = fileURLToPath(new URL('..', import.meta.url))
-const settings = parseEnv(await readFile(join(root, '.env'), 'utf8'))
+const settings = parseEnv(await readFile(join(root, '.local', '.env'), 'utf8'))
 const runId = randomUUID().replaceAll('-', '')
 const service = 'vector-real-' + runId
 const collection = 'real_smoke_' + runId
@@ -23,7 +23,7 @@ const auth = 'Basic ' + Buffer.from('admin:' + password).toString('base64')
 const operatorAuth = 'Basic ' + Buffer.from('operator:' + operatorPassword).toString('base64')
 const source = '# HikariPool\n连接池排查步骤。\n检查活跃连接数量、等待线程和长事务。\n本文仅用于本地真实向量链路验收，不执行任何命令。'
 const environment = {
-  ...process.env, ...settings, JAVA_HOME: 'D:/Java/jdk-21.0.12',
+  ...process.env, ...settings, ...(process.env.JAVA_HOME ? { JAVA_HOME: process.env.JAVA_HOME } : {}),
   SERVER_PORT: '18089', SPRING_PROFILES_ACTIVE: 'mysql',
   ONCALL_MESSAGING_MODE: 'local', ONCALL_WORKER_ENABLED: 'false',
   ONCALL_NOTIFICATION_ENABLED: 'false', ONCALL_ADMIN_PASSWORD: password,

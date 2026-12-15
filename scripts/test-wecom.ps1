@@ -11,7 +11,7 @@ $directory=Split-Path -Parent $resolvedReport
 New-Item -ItemType Directory -Path $directory -Force|Out-Null
 $jar=Join-Path $projectRoot 'alert-service/.build-dev/alert-service-0.1.0-SNAPSHOT-exec.jar'
 if([string]::IsNullOrWhiteSpace($JavaHome)){
-    $JavaHome=if(Test-Path -LiteralPath 'D:/Java/jdk-21.0.12/bin/java.exe'){'D:/Java/jdk-21.0.12'}else{$env:JAVA_HOME}
+    $JavaHome=$env:JAVA_HOME
 }
 $java=if([string]::IsNullOrWhiteSpace($JavaHome)){(Get-Command java -ErrorAction Stop).Source}else{Join-Path $JavaHome 'bin/java.exe'}
 if(-not(Test-Path -LiteralPath $java -PathType Leaf)){throw '未找到Java，请通过-JavaHome指定本机JDK21目录。'}
@@ -60,7 +60,7 @@ if($null-ne$process){try {
 $report=[ordered]@{testId=$result.testId;checkedAt=$result.checkedAt;mode=if($Send){'SEND_ONCE'}else{'CHECK_ONLY'};status=$result.status;code=$result.code;attempted=$result.attempted;delivered=$result.delivered;usesProjectWeComSender=$true;formalQueueStarted=$false;automaticRetry=$false}
 $report|ConvertTo-Json|Set-Content -LiteralPath $resolvedReport -Encoding utf8
 switch($result.status){
-    'CONFIGURATION_MISSING' {Write-Output '尚未配置机器人地址。请在项目.env设置ONCALL_WECOM_WEBHOOK，然后运行 ./scripts/test-wecom.ps1 -Send。未发送任何消息。'}
+    'CONFIGURATION_MISSING' {Write-Output '尚未配置机器人地址。请在项目.local/.env设置ONCALL_WECOM_WEBHOOK，然后运行 ./scripts/test-wecom.ps1 -Send。未发送任何消息。'}
     'CONFIGURATION_INVALID' {Write-Output '机器人地址格式不合法，请填写企业微信官方完整Webhook地址。未发送任何消息。'}
     'READY' {Write-Output '机器人地址格式校验通过。本次仅检查，未发送消息；运行 ./scripts/test-wecom.ps1 -Send 可发送单条测试。'}
     'SENT' {Write-Output "企业微信接口返回成功；请到目标群确认测试消息。测试编号：$($result.testId)"}

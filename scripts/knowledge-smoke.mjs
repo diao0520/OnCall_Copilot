@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('..', import.meta.url))
-const settings = parseEnv(await readFile(join(root,'.env'),'utf8'))
+const settings = parseEnv(await readFile(join(root,'.local','.env'),'utf8'))
 const id = randomUUID(), service = 'knowledge-' + id
 const password = randomBytes(24).toString('hex')
 const base = 'http://127.0.0.1:18086'

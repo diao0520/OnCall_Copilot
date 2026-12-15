@@ -24,7 +24,7 @@ const auth = 'Basic ' + Buffer.from('admin:' + password).toString('base64')
 const operatorAuth = 'Basic ' + Buffer.from('operator:' + operatorPassword).toString('base64')
 const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(ONCALL_|SPRING_)/.test(key)))
 const environment = {
-  ...inherited, JAVA_HOME: 'D:/Java/jdk-21.0.12', SERVER_PORT: '18096', SPRING_APPLICATION_NAME: service,
+  ...inherited, ...(process.env.JAVA_HOME ? { JAVA_HOME: process.env.JAVA_HOME } : {}), SERVER_PORT: '18096', SPRING_APPLICATION_NAME: service,
   SPRING_PROFILES_ACTIVE: 'local', SPRING_DATASOURCE_URL: 'jdbc:h2:file:' + join(runtime, 'db').replaceAll('\\', '/') + ';MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE',
   SPRING_DATASOURCE_USERNAME: 'sa', SPRING_DATASOURCE_PASSWORD: '',
   ONCALL_ADMIN_PASSWORD: password, ONCALL_OPERATOR_PASSWORD: operatorPassword, ONCALL_WEBHOOK_SECRET: secret,

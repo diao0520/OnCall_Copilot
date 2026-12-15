@@ -1,4 +1,4 @@
-﻿param([ValidateSet('start','stop','status','broker-stop','broker-start')] [string]$Action = 'status', [string]$JavaHome = 'D:/Java/ms-17.0.19', [ValidatePattern('^[A-Za-z0-9_-]{1,100}$')] [string]$TicketTopic = 'oncall-ticket-event')
+﻿param([ValidateSet('start','stop','status','broker-stop','broker-start')] [string]$Action = 'status', [string]$JavaHome = $(if($env:JAVA_HOME){$env:JAVA_HOME}else{''}), [ValidatePattern('^[A-Za-z0-9_-]{1,100}$')] [string]$TicketTopic = 'oncall-ticket-event')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $runtime = Join-Path $projectRoot '.local/rocketmq-runtime'

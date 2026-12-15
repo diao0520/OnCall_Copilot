@@ -11,7 +11,7 @@ import { signature } from './demo-alert.mjs'
 
 // Real local integration only. Never stops or reconfigures the user's model services.
 const root = fileURLToPath(new URL('..', import.meta.url))
-const settings = parseEnv(await readFile(join(root, '.env'), 'utf8'))
+const settings = parseEnv(await readFile(join(root, '.local', '.env'), 'utf8'))
 if (settings.ONCALL_NOTIFICATION_ENABLED === 'true') throw new Error('正式通知已启用，禁止共享业务库运行合成告警诊断smoke；请使用隔离H2诊断评测。')
 const runId = randomUUID().replaceAll('-', '')
 const service = 'diagnosis-real-' + runId
@@ -27,7 +27,7 @@ const milvus = 'http://127.0.0.1:19530/v2/vectordb'
 const appJar = join(root, 'alert-service/.build-dev/alert-service-0.1.0-SNAPSHOT-exec.jar')
 const source = '# HikariPool 连接池等待\n历史案例中连接池耗尽可能导致 HikariPool 等待线程增加，不能据此确认当前根因。\n人工核查活跃连接数、最大连接数、等待线程与慢事务。\n尚需实时指标与原始日志确认。'
 const environment = {
-  ...process.env, ...settings, JAVA_HOME: 'D:/Java/jdk-21.0.12',
+  ...process.env, ...settings, ...(process.env.JAVA_HOME ? { JAVA_HOME: process.env.JAVA_HOME } : {}),
   SPRING_PROFILES_ACTIVE: 'mysql', ONCALL_MESSAGING_MODE: 'local',
   ONCALL_WORKER_ENABLED: 'true', ONCALL_NOTIFICATION_ENABLED: 'false',
   ONCALL_ADMIN_PASSWORD: password, ONCALL_OPERATOR_PASSWORD: operatorPassword,

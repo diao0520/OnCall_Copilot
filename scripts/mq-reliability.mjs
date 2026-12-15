@@ -12,8 +12,8 @@ import { signature } from './demo-alert.mjs'
 const execute = promisify(execFile)
 const root = fileURLToPath(new URL('..', import.meta.url))
 const appJar = process.env.ONCALL_APP_JAR ?? (existsSync(join(root, 'alert-service/.build-dev/alert-service-0.1.0-SNAPSHOT-exec.jar')) ? join(root, 'alert-service/.build-dev/alert-service-0.1.0-SNAPSHOT-exec.jar') : join(root, 'alert-service/target/alert-service-0.1.0-SNAPSHOT-exec.jar'))
-process.loadEnvFile(join(root, '.env'))
-const validation = parseEnv(await readFile(join(root, '.env.mq-validation'), 'utf8'))
+process.loadEnvFile(join(root, '.local', '.env'))
+const validation = parseEnv(await readFile(join(root, '.local', '.env.mq-validation'), 'utf8'))
 for (const key of ['ONCALL_DB_URL','ONCALL_DB_USER','ONCALL_DB_PASSWORD']) process.env[key] = validation[key]
 const databaseUrl = new URL(process.env.ONCALL_DB_URL.replace(/^jdbc:/,''))
 if (databaseUrl.hostname !== '127.0.0.1' || databaseUrl.pathname !== '/oncall_mq_validation' || process.env.ONCALL_DB_USER !== 'oncall_mq_validation') throw new Error('专项验收必须使用独立本机验证库和验证账号')

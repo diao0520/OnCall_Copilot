@@ -15,9 +15,9 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const appJar = process.env.ONCALL_APP_JAR ?? (existsSync(join(root, 'alert-service/.build-dev/alert-service-0.1.0-SNAPSHOT-exec.jar')) ? join(root, 'alert-service/.build-dev/alert-service-0.1.0-SNAPSHOT-exec.jar') : join(root, 'alert-service/target/alert-service-0.1.0-SNAPSHOT-exec.jar'))
 const mysqlMode = process.argv.includes('--mysql')
 if (mysqlMode) {
-  const productionSettings = parseEnv(await readFile(join(root, '.env'), 'utf8'))
+  const productionSettings = parseEnv(await readFile(join(root, '.local', '.env'), 'utf8'))
   if (productionSettings.ONCALL_NOTIFICATION_ENABLED === 'true') throw new Error('正式通知已启用，禁止共享业务库运行合成告警smoke；请使用隔离数据库或H2模式。')
-  process.loadEnvFile(join(root, '.env'))
+  process.loadEnvFile(join(root, '.local', '.env'))
 }
 const runId = randomUUID()
 const smokeService = 'smoke-' + runId

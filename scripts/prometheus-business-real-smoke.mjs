@@ -43,7 +43,7 @@ try{
  const baselineRows=await query(metric);assert.equal(baselineRows.length,1)
  const baseline=Number(baselineRows[0].value[1]),threshold=baseline+4;assert.ok(baseline>0)
  const sha=createHash('sha256').update(await readFile(jar)).digest('hex')
- child=spawn('D:/Java/jdk-21.0.12/bin/java.exe',['-jar',jar],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']})
+ child=spawn((process.env.JAVA_HOME ? process.env.JAVA_HOME + '/bin/java.exe' : 'java'),['-jar',jar],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']})
  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{logs=(logs+b).slice(-30000)})
  await poll(async()=>{try{return(await fetch(base+'/actuator/health',{signal:AbortSignal.timeout(2000)})).ok}catch{return false}},Boolean,'隔离应用启动',60)
  await api('/tool-targets','POST',{service,environment:'dev',displayName:'真实Prometheus演示业务',enabled:true,provider:'HTTP',metricsUrl:prom,externalServiceName:service},'admin')

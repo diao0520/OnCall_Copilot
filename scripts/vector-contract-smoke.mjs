@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const root=fileURLToPath(new URL('..',import.meta.url)), fixturePort=18088
-const settings=parseEnv(await readFile(join(root,'.env'),'utf8'))
+const settings=parseEnv(await readFile(join(root,'.local','.env'),'utf8'))
 const runId=randomUUID().replaceAll('-',''), service='vector-contract-'+runId
 const password=randomBytes(24).toString('hex'), collection='contract_'+runId
 const base='http://127.0.0.1:18087',auth='Basic '+Buffer.from('admin:'+password).toString('base64')

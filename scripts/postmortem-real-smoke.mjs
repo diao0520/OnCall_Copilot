@@ -42,7 +42,7 @@ try{
  monitor=httpServer((req,res)=>{const u=new URL(req.url,monitorBase);if(u.pathname!=='/api/v1/query_range'){res.writeHead(404).end();return}const start=Number(u.searchParams.get('start')),end=Number(u.searchParams.get('end'));res.setHeader('Content-Type','application/json');res.end(JSON.stringify({status:'success',data:{resultType:'matrix',result:[{metric:{},values:[[start+1,'0.2'],[end,'0.2']]}]}}))})
  monitor.listen(19100,'127.0.0.1');await once(monitor,'listening')
  const hash=createHash('sha256').update(await readFile(jar)).digest('hex')
- child=spawn('D:/Java/jdk-21.0.12/bin/java.exe',['-jar',jar],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']})
+ child=spawn((process.env.JAVA_HOME ? process.env.JAVA_HOME + '/bin/java.exe' : 'java'),['-jar',jar],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']})
  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{logs=(logs+b).slice(-30000)})
  await poll(async()=>{try{return(await fetch(base+'/actuator/health',{signal:AbortSignal.timeout(2000)})).ok}catch{return false}},Boolean,'启动',60000)
  await api('/tool-targets','POST',{service:'order-service',environment:'dev',displayName:'显式模拟Prometheus',enabled:true,provider:'HTTP',metricsUrl:monitorBase,externalServiceName:'order-service'},'admin')

@@ -29,7 +29,7 @@ await mkdir(runtime,{recursive:true});await rm(join(root,'docs/verification/tick
 const probe=createServer();probe.listen(18098,'127.0.0.1');await once(probe,'listening');await new Promise(resolve=>probe.close(resolve))
 try{
  const sha=createHash('sha256').update(await readFile(jar)).digest('hex')
- child=spawn('D:/Java/jdk-21.0.12/bin/java.exe',['-jar',jar],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']})
+ child=spawn((process.env.JAVA_HOME ? process.env.JAVA_HOME + '/bin/java.exe' : 'java'),['-jar',jar],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']})
  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{log=(log+b).slice(-30000)})
  await poll(async()=>{try{return(await fetch(base+'/actuator/health',{signal:AbortSignal.timeout(2000)})).ok}catch{return false}},Boolean,'启动')
  const now=new Date().toISOString(),nonce=randomUUID(),title='审批工单隔离验证 '+runId

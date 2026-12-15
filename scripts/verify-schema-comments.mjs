@@ -3,7 +3,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify, parseEnv } from 'node:util'
 const execute = promisify(execFile)
-const configuration = parseEnv(await readFile('.env', 'utf8'))
+const configuration = parseEnv(await readFile('.local/.env', 'utf8'))
 const mysql = configuration.ONCALL_MYSQL_CLIENT ?? 'D:/data/phpstudy_pro/Extensions/MySQL8.0.12/bin/mysql.exe'
 const url = new URL(configuration.ONCALL_DB_URL.replace(/^jdbc:/, ''))
 assert.equal(url.hostname, '127.0.0.1')
