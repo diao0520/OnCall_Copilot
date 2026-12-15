@@ -16,6 +16,12 @@
 - 数据库调度锁、执行令牌和180秒租约限制后台并发。模型调用不占数据库事务；过期执行转 FAILED，不自动重放模型请求，需手动创建新尝试。取消后的迟到结果不覆盖 CANCELLED。
 - 同进程模型网关用非阻塞锁防止诊断与健康探测重叠；跨实例诊断调度使用数据库租约。
 
+## 工单审批节点
+
+发起诊断时可选工单责任人。API 在 `POST /api/v1/incidents/{id}/diagnoses` 接收 `approvalAssigneeId`。请求者须具备工单申请权限，指定账号须具备工单执行权限。生成包含排查步骤的结构化报告后，现有 Graph 写入 `APPROVAL_GATE` 检查点，在同一事务内创建待审批工单草稿，并释放工作租约。审批 ID、诊断状态和 SSE 进度持久化。审批入口继续使用 `/approvals/{id}/decisions`。
+
+独立审批者通过后，Graph 记录 `WAITING_APPROVAL → RUNNING → COMPLETED/PARTIAL`，复核当前证据及双方权限，无需重复调用模型或工具。驳回或过期时保留可用报告并进入 `PARTIAL`，取消诊断时同步取消待审批草稿。工单创建继续使用 `POST /api/v1/work-orders`，校验审批版本、有效期、批准稿哈希与当前权限，并由现有工单事务负责幂等、Incident 状态、审计和 Outbox。默认诊断请求继续走原只读流程。该节点由本仓库持久化 Graph 执行。使用 JDK 21、Node 22 和 `node scripts/diagnosis-approval-restart-smoke.mjs` 可复验独立 H2 中的暂停、跨 JVM 重启、批准及幂等工单创建。
+
 ## 知识与报告
 
 从 FR-025 起，新诊断报告独立展示 `confirmedFacts`、`possibleCauses`、`troubleshootingSteps` 和 `missingEvidence`。指标观测可按 Evidence ID 回查，知识引文使用已授权的活动版本和切片。仅有一般参考材料或仍需验证根因时返回 `PARTIAL`。历史报告继续使用原有读取规则。详见 [FR-025 验收记录](verification/fr-025-incident-grounding.md)。

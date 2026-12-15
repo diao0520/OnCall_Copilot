@@ -12,7 +12,10 @@
 | GET | /incidents/{id} | 事件详情 |
 | GET | /incidents/{id}/alerts | 关联告警，当前上限500条 |
 | GET | /incidents/{id}/timeline | 追加式时间线，当前上限500条，按库内序号排列 |
-| POST | /incidents/{id}/transitions | ACKNOWLEDGE / START_INVESTIGATION / MARK_MITIGATED / RETURN_TO_INVESTIGATION |
+| POST | /incidents/{id}/transitions | ACKNOWLEDGE / START_INVESTIGATION / MARK_MITIGATED / RETURN_TO_INVESTIGATION / RELEASE_ACKNOWLEDGEMENT（事件负责人或管理员取消认领，需理由及预期版本） |
+| GET | /incidents/{id}/force-close-requests | 查看范围内事件的强制关闭审批历史 |
+| POST | /incidents/{id}/force-close-requests | 工单执行权限。提交 `expectedIncidentVersion`、`reason`、`risk`、`customerImpact`，30 分钟有效 |
+| POST | /incidents/{id}/force-close-requests/{requestId}/decisions | 独立人员持工单审批权限提交 `decision`（`APPROVE` 或 `REJECT`）及 `reason`，批准时再次校验事件版本和权限 |
 | GET | /admin/outbox | 仅admin，最近100条Outbox状态/重试数 |
 
 健康检查 GET /actuator/health 无需认证。
