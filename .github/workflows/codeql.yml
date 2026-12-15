@@ -1,0 +1,82 @@
+name: CodeQL
+
+# 静态安全扫描：CI 只验证行为正确，CodeQL 补的是"代码里有没有可利用的漏洞"。
+# 结果进仓库 Security → Code scanning，PR 会以注释形式标出新增问题。
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    # 每周一 03:20 UTC（北京时间 11:20）：即使没有提交，也跟进新版查询规则。
+    - cron: '20 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 后端：286 个 .java、0 个 .kt。纯 Java 走 build-mode: none，
+  # 不需要 Maven 编译就能建库，扫描时间从十几分钟压到两三分钟。
+  # 注意 none 只对 Java 有效；一旦仓库引入 Kotlin，这里必须改回 autobuild。
+  java:
+    name: 分析 Java
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      security-events: write   # 上传 SARIF 需要
+      contents: read
+      actions: read
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # none 模式不编译，但 CodeQL 要解析 JDK 21 的 record pattern、
+      # switch 模式匹配等新语法，仍然必须提供 21 的 JDK。
+      - name: 设置 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: 初始化 CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java-kotlin
+          build-mode: none
+
+      - name: 执行分析
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: '/language:java-kotlin'
+
+  # 前端：oncall-web 的 .ts 与根目录、scripts 下的 .mjs。
+  # 解释型语言没有 build-mode 参数，传了会直接失败，所以单独一个 job。
+  # 已知局限：CodeQL 不解析 .vue 单文件组件，模板与 <script setup> 里的
+  # 逻辑不在扫描范围内；安全关键逻辑放在 .ts 里才查得到。
+  javascript:
+    name: 分析 JS/TS
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      security-events: write
+      contents: read
+      actions: read
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 初始化 CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+
+      - name: 执行分析
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: '/language:javascript-typescript'

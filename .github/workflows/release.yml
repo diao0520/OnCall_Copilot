@@ -1,0 +1,150 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的版本号，例如 v0.1.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: 发布前验收
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 设置 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # 打 tag 前先在干净环境复核一遍：格式、测试、覆盖率门禁全过才允许发布。
+      - name: 格式检查、测试与覆盖率门禁
+        run: ./mvnw -B -pl alert-service -am spotless:check verify
+
+      - name: 打包可执行 jar
+        run: ./mvnw -B -pl alert-service -am package -DskipTests
+
+      - name: 记录 jar 校验和
+        run: |
+          cd alert-service/target
+          sha256sum alert-service-*-exec.jar > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: |
+            alert-service/target/alert-service-*-exec.jar
+            alert-service/target/SHA256SUMS.txt
+          if-no-files-found: error
+
+  frontend:
+    name: 构建前端产物
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: oncall-web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: oncall-web/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 构建
+        run: npm run build
+
+      - name: 打包静态产物
+        run: |
+          cd dist
+          zip -ry ../oncall-web-dist.zip .
+          cd ..
+          sha256sum oncall-web-dist.zip > oncall-web-dist.zip.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: |
+            oncall-web/oncall-web-dist.zip
+            oncall-web/oncall-web-dist.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    name: 创建 GitHub Release
+    needs: [verify, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 需要完整 tag 历史：发布前要判断目标 tag 是否已存在。
+          fetch-depth: 0
+
+      - name: 取回构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: 归拢待发布文件
+        run: |
+          mkdir -p release
+          find artifacts -type f \( -name '*.jar' -o -name '*.zip' -o -name 'SHA256SUMS.txt' -o -name '*.sha256' \) -exec cp {} release/ \;
+          ls -l release
+
+      - name: 发布
+        # 用 gh CLI 而不是第三方 release action：tag 名同时受 tag 推送和
+        # workflow_dispatch 输入影响，脚本里显式求值更可控。
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          # workflow_dispatch 手动触发时 tag 可能还不存在，先补上，
+          # 否则 gh release create --verify-tag 会直接失败。
+          if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "$TAG"
+            git push origin "$TAG"
+          fi
+
+          # 发布说明取 CHANGELOG 里与 tag 对应的那一节（## [0.1.0] 或 ## [v0.1.0]）；
+          # 匹配不到就退回 GitHub 自动生成的 notes，避免整篇 changelog 塞进 Release。
+          ver="${TAG#v}"
+          awk -v ver="$ver" '
+            $0 ~ "^## +\\[?" ver "\\]?" { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md || true
+          if [ ! -s notes.md ]; then
+            echo "CHANGELOG 中未找到 $ver 小节，改用自动生成说明"
+            NOTES_ARG=(--generate-notes)
+          else
+            NOTES_ARG=(--notes-file notes.md)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* \
+              --title "$TAG" \
+              "${NOTES_ARG[@]}" \
+              --verify-tag
+          fi

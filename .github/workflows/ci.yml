@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [main, master]
   pull_request:
-    branches: [master]
+    branches: [main, master]
   workflow_dispatch:
 
 concurrency:
@@ -26,8 +26,13 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: 编译与测试
-        run: mvn -B -pl alert-service -am test
+      # verify 里含 surefire、jacoco 80% 行覆盖门禁和 spotless 格式检查，
+      # 用 wrapper 而不是裸 mvn，保证本地与 CI 的 Maven 版本一致。
+      - name: 格式检查、测试与覆盖率门禁
+        run: ./mvnw -B -pl alert-service -am spotless:check verify
+
+      - name: 打包可执行 jar
+        run: ./mvnw -B -pl alert-service -am package -DskipTests
 
       - name: 上传测试报告
         if: always()
@@ -35,6 +40,14 @@ jobs:
         with:
           name: backend-surefire-reports
           path: '**/target/surefire-reports/**'
+          if-no-files-found: ignore
+
+      - name: 上传覆盖率报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jacoco-report
+          path: '**/target/site/jacoco/**'
           if-no-files-found: ignore
 
   frontend:
@@ -109,3 +122,53 @@ jobs:
             oncall-web/playwright-report/**
             oncall-web/test-results/**
           if-no-files-found: ignore
+
+  docker:
+    name: 镜像构建校验
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # 只在 push 和手动触发时跑：PR 里构建镜像太慢，且 Dockerfile 很少改动。
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 设置 Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 不推送，只确认 Dockerfile 仍能构建成功，避免上游镜像或分层写法失效。
+      - name: 构建后端镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: oncall-copilot-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: 构建前端镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: oncall-web
+          file: ./oncall-web/Dockerfile
+          push: false
+          load: true
+          tags: oncall-copilot-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      # 用 local profile（内置 H2 文件库）启动，不需要外部 MySQL 就能验证镜像可运行。
+      - name: 冒烟启动后端镜像
+        run: |
+          docker run -d --name smoke \
+            -e SPRING_PROFILES_ACTIVE=local \
+            -e SERVER_ADDRESS=0.0.0.0 \
+            -p 8080:8080 oncall-copilot-backend:ci
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; then
+              echo "health UP"; docker rm -f smoke; exit 0
+            fi
+            sleep 2
+          done
+          echo "健康检查超时"; docker logs smoke; docker rm -f smoke; exit 1

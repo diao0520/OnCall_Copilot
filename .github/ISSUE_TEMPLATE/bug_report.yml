@@ -1,0 +1,86 @@
+name: 缺陷报告
+description: 报告可复现的缺陷
+labels: ['bug', 'needs-triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先确认：安全漏洞请走 [SECURITY.md](../../SECURITY.md) 的私有渠道，不要开公开 issue。
+        提交前请搜索已有 issue，避免重复。
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 现象概述
+      description: 一句话说明发生了什么。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从干净环境开始的完整步骤，能让他人照着复现。
+      placeholder: |
+        1. 使用 mysql profile 启动后端
+        2. 调用 POST /api/alerts/generic ...
+        3. 观察到 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 请贴出完整报错或日志片段，不要只写「报错了」。
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本或提交哈希
+      description: 可用 `git rev-parse --short HEAD` 获取。
+    validations:
+      required: true
+
+  - type: dropdown
+    id: profile
+    attributes:
+      label: 运行模式
+      options:
+        - local（H2 + 内存消息）
+        - mysql
+        - mysql + rocketmq
+        - 其他（请在补充说明里描述）
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境信息
+      description: JDK、Node、MySQL、RocketMQ 版本，操作系统。
+      placeholder: |
+        JDK: 21.0.x (temurin)
+        Node: 22.23.2
+        MySQL: 8.0.x
+        RocketMQ: 5.x / 未使用
+        OS: Windows 11 / Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充说明
+      description: 截图、相关配置（**请先脱敏**：删除凭据、内网地址、生产数据）、你已尝试的排查。
+    validations:
+      required: false

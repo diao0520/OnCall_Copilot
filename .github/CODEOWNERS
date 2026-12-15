@@ -1,0 +1,8 @@
+# 默认负责人：维护者需替换为真实 GitHub 账号（@username 或 @org/team）。
+# 未替换前 GitHub 不会生效，也不会阻塞 PR 合并。
+* @diao0520
+
+# 各子目录可按需细分，例如：
+# /alert-service/   @diao0520
+# /oncall-web/      @diao0520
+# /docs/            @diao0520

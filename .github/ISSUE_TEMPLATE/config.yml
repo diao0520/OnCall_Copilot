@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞
+    url: https://github.com/diao0520/OnCall_Copilot/security/advisories/new
+    about: 发现安全漏洞请走私有的漏洞报告渠道，不要开公开 issue（详见 SECURITY.md）。
+  - name: 使用与部署问题
+    url: https://github.com/diao0520/OnCall_Copilot/discussions
+    about: 启动失败、环境配置这类问题请先看 README 的「常见问题」，仍未解决再到 Discussions 提问。

@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "如果 OnCall Copilot 对你的工作或研究有帮助，请按下面的元数据引用。"
+title: "OnCall Copilot"
+abstract: "面向 Java 微服务的运维告警助手：聚合告警、生成诊断证据链、给出根因与处置建议，并把确认过的结论沉淀为组织知识。"
+type: software
+authors:
+  - family-names: "mumu"
+    email: "xjx040520@outlook.com"
+repository-code: "https://github.com/diao0520/OnCall_Copilot"
+url: "https://github.com/diao0520/OnCall_Copilot"
+license: Apache-2.0
+version: "0.1.0"
+date-released: "2026-11-03"
+keywords:
+  - incident-response
+  - observability
+  - on-call
+  - alerting
+  - aiops
+  - spring-boot
+  - vue

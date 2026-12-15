@@ -1,0 +1,15 @@
+# 赞助渠道：填好并提交后，仓库页会显示 Sponsor 按钮。
+# 只保留实际开通的渠道，其余行删除或继续注释，避免按钮点开是空页面。
+#
+# github: [diao0520]
+# patreon: USERNAME
+# open_collective: PROJECT
+# ko_fi: USERNAME
+# tidelift: npm/PACKAGE
+# community_bridge: PROJECT
+# liberapay: USERNAME
+# issuehunt: USERNAME
+# lfx_crowdfunding: PROJECT
+# polar: USERNAME
+# buy_me_a_coffee: USERNAME
+# custom: ['https://example.com/donate']

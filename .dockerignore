@@ -1,0 +1,23 @@
+# 构建上下文只包含后端编译所需内容；docs/ 里的压测归档有 311 MB，
+# 前端 node_modules 与本地运行目录也在其中，一起打进上下文会让构建慢得多。
+.git
+.github
+docs
+.local
+**/.local
+**/target
+**/.build-*
+**/node_modules
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
+.idea
+.vscode
+.env
+.env.*
+!.env.example
+*.log
+demo-service
+scripts
+oncall-web

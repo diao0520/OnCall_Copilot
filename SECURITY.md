@@ -28,7 +28,7 @@
 
 ### 凭据
 
-- `.env` 已被 `.gitignore` 排除，**不要提交任何真实凭据**。仓库内的 `.env.example` 只有空值。
+- `.local/.env`、`.local/.env.compose`、`.local/.env.mq-validation` 已被 `.gitignore` 排除，**不要提交任何真实凭据**。仓库内的 `.env.example`、`.env.compose.example` 只有空值。
 - 必须设置 `ONCALL_WEBHOOK_SECRET`、`ONCALL_ADMIN_PASSWORD`、`ONCALL_OPERATOR_PASSWORD`、`ONCALL_DB_PASSWORD`，不要沿用示例值或弱口令。
 - 数据库账号只授予业务库所需权限，不要使用 root。
 

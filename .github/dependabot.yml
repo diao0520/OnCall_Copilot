@@ -1,0 +1,97 @@
+version: 2
+updates:
+  # 后端依赖：Maven 多模块，只在根 pom 提交更新，避免子模块各提一份。
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '03:00'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+    groups:
+      spring-boot:
+        patterns:
+          - 'org.springframework.boot:*'
+      test-stack:
+        patterns:
+          - 'org.springframework.boot:spring-boot-starter-test'
+          - 'com.tngtech.archunit:*'
+          - 'org.jacoco:*'
+      rocketmq:
+        patterns:
+          - 'org.apache.rocketmq:*'
+
+  # 前端依赖：只认 package-lock.json 所在的子目录。
+  - package-ecosystem: npm
+    directory: /oncall-web
+    schedule:
+      interval: weekly
+      day: monday
+      time: '03:00'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    versioning-strategy: increase-if-necessary
+    commit-message:
+      prefix: build
+    groups:
+      vue-stack:
+        patterns:
+          - 'vue'
+          - 'vue-router'
+          - 'pinia'
+          - '@vueuse/core'
+          - '@vitejs/plugin-vue'
+          - 'vue-tsc'
+      element-plus:
+        patterns:
+          - 'element-plus'
+          - '@element-plus/icons-vue'
+      toolchain:
+        patterns:
+          - 'vite'
+          - 'vitest'
+          - '@vitest/coverage-v8'
+          - 'typescript'
+          - 'typescript-eslint'
+          - 'eslint*'
+          - 'prettier'
+      playwright:
+        patterns:
+          - '@playwright/test'
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: ci
+
+  # 基础镜像：maven / eclipse-temurin / node / nginx 都是固定版本号，
+  # 安全公告不会自己变成 PR，只能靠这条规则盯着。
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: build
+    groups:
+      temurin:
+        patterns:
+          - 'eclipse-temurin'
+          - 'maven'
+
+  - package-ecosystem: docker
+    directory: /oncall-web
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: build

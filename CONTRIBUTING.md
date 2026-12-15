@@ -7,6 +7,7 @@
 - [README.md](README.md) —— 项目定位、已实现范围与本地启动步骤
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) —— 模块划分与依赖方向
 - [SECURITY.md](SECURITY.md) —— 报告漏洞的私有渠道（**不要开公开 issue**）
+- [docs/CONVENTIONS.md](docs/CONVENTIONS.md) —— 目录结构、命名与个人文件边界约定
 
 ## 环境准备
 
@@ -14,7 +15,7 @@
 | --- | --- | --- |
 | JDK | 21 | 后端编译与运行；RocketMQ Broker 可用 JDK 17 |
 | Node.js | 22.23.2（见 `.nvmrc`） | `oncall-web` 要求 `>=22.12.0 <23 \|\| >=24.0.0` |
-| Maven | 3.9+ | 未提供 wrapper，需自行安装 |
+| Maven | 3.9+ | 仓库自带 wrapper，用 `./mvnw` 即可，无需本机安装 |
 | MySQL | 8.0 | 本地默认用专用库与账号 |
 | RocketMQ | 5.x | 可选，仅消息可靠性相关功能需要 |
 
@@ -25,11 +26,11 @@ PowerShell 7 是首选的终端。首次准备依赖：
 node scripts/setup-mysql.mjs      # 管理员密码只在本机交互输入
 ```
 
-启动与停止见 README 的「启动」章节。`.env` 从 `.env.example` 复制后填写，**该文件已被忽略，不要提交**。
+启动与停止见 README 的「启动」章节。`.local/.env` 从 `.env.example` 复制后填写（或由 `node scripts/setup-mysql.mjs` 生成），**该文件已被忽略，不要提交**。
 
 ## 开发流程
 
-1. 从 `master` 拉出分支，命名建议 `feat/xxx`、`fix/xxx`、`docs/xxx`。
+1. 从 `main` 拉出分支，命名建议 `feat/xxx`、`fix/xxx`、`docs/xxx`。
 2. 改动尽量小且聚焦，一个提交解决一件事。
 3. 提交前本地跑通下面的「验收标准」。
 4. 发起 PR 时说明：改了什么、为什么改、怎么验证的。涉及界面的附截图。
@@ -61,7 +62,10 @@ fix(web): 修复筛选条件切换后分页未重置
 ### 后端
 
 ```powershell
-mvn -B -pl alert-service -am test
+# Windows
+.\mvnw.cmd -B -pl alert-service -am test
+# Linux / macOS
+./mvnw -B -pl alert-service -am test
 ```
 
 ### 前端
@@ -103,7 +107,7 @@ e2e 默认使用系统 Edge（`channel: 'msedge'`），并自动拉起 `vite --p
 ### 通用
 
 - 新增或修改行为时同步更新对应文档；已入库的文档见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 等，`docs/` 下的完整清单可用 `git ls-files docs` 查看。
-- 不要提交 `.env`、执行产物、容量压测原始数据与本机绝对路径。
+- 不要提交 `.local/.env*`、执行产物、容量压测原始数据与本机绝对路径。
 - 提交前确认 `git status` 里没有意外文件。
 
 ## 不接受的改动
