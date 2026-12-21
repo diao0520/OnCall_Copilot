@@ -118,4 +118,4 @@ e2e 默认使用系统 Edge（`channel: 'msedge'`），并自动拉起 `vite --p
 
 ## 许可证
 
-提交贡献即表示你同意以 [Apache-2.0](LICENSE) 授权你的贡献。
+提交贡献即表示你同意以 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 授权你的贡献。

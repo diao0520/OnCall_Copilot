@@ -12,7 +12,7 @@
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.16-brightgreen)
 ![Vue](https://img.shields.io/badge/Vue-3.5-42b883)
 ![Element Plus](https://img.shields.io/badge/Element%20Plus-2.14-409eff)
-![License](https://img.shields.io/badge/License-Apache%202.0-lightgrey)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 ![Release](https://img.shields.io/badge/release-0.1.0--SNAPSHOT-purple)
 ![PRs](https://img.shields.io/badge/PRs-welcome-brightgreen)
 
@@ -31,9 +31,9 @@
 |---|---|
 | 项目版本 | 0.1.0-SNAPSHOT |
 | 文档版本 | v1.0 |
-| 最后更新 | 2026-12-01 |
+| 最后更新 | 2026-12-21 |
 | 运行环境 | JDK 21 · Spring Boot 3.5.16 · Maven 3.9+ · Node 22.23.2 |
-| 开源协议 | [Apache License 2.0](LICENSE) |
+| 开源协议 | [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) |
 | 前端技术栈 | Vue 3.5 · TypeScript · Vite · Element Plus · Pinia · vue-router |
 | 当前阶段 | 第一阶段 · 告警接入与事件管理（业务切片可用，未完成完整 MVP 验收） |
 
@@ -634,7 +634,7 @@ oncall-web/dist/                  # 前端构建输出（忽略）
 
 ## 开源协议
 
-本项目基于 [Apache License 2.0](LICENSE) 发布，可自由用于商业与非商业项目，请保留版权声明。
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 许可发布。该协议在 MIT 条款基础上，排除了 Anthropic, PBC 及其关联方对项目的使用与文本数据挖掘权利。这是源码可用（Source-Available）许可，不是 OSI 认可的开源许可证；完整条款见 [LICENSE](LICENSE)，协议说明见 [the-shop/mitnc](https://github.com/the-shop/mitnc)。
 
 <div align="center">
 

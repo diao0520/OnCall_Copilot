@@ -8,7 +8,8 @@ authors:
     email: "xjx040520@outlook.com"
 repository-code: "https://github.com/diao0520/OnCall_Copilot"
 url: "https://github.com/diao0520/OnCall_Copilot"
-license: Apache-2.0
+license: LicenseRef-MITNC-1.0
+license-url: "https://github.com/the-shop/mitnc/blob/main/LICENSE"
 version: "0.1.0"
 date-released: "2026-11-03"
 keywords:
