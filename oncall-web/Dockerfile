@@ -4,7 +4,7 @@
 # 注意：本文件构建时使用 oncall-web/.dockerignore 作为忽略规则。
 
 # ---------- 构建阶段 ----------
-FROM node:22.23.2-alpine AS build
+FROM node:26.15.1-alpine AS build
 WORKDIR /app
 
 # 锁文件先落地，源码变动不会触发依赖层重建。
