@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
+import CostPanel from '@/components/operations/CostPanel.vue'
 import { useTheme } from '@/composables/useTheme'
+import { usePermissionStore } from '@/stores/permission'
 import { BarChart } from 'echarts/charts'
 import {
   GridComponent,
@@ -34,11 +36,32 @@ interface Stats {
   recoverySamples: number
   mttrSeconds: number | null
 }
+interface DeliveryStats {
+  deliveries: number
+  duplicateDeliveries: number
+  alertEvents: number
+}
+interface MetricDefinition {
+  key: string
+  label: string
+  timeField: string
+  definition: string
+  exclusion: string
+  denominator: string
+}
 const props = defineProps<{ authorization: string; overview?: boolean }>()
 const emit = defineEmits<{ unauthorized: []; openIncidents: [filters: IncidentFilters] }>()
+const permission = usePermissionStore()
+/**
+ * 成本面板由独立按钮权限 `cost:read` 控制（V66 挂在内置管理员角色上），
+ * 不再按角色硬编码；权限接口失败时权限集合为空，面板不渲染也不请求成本接口。
+ */
+const canReadCost = computed(() => permission.can('cost:read'))
 const options = ref({ service: '', environment: '', days: 7 })
 const displayedFilters = ref(emptyIncidentFilters)
 const groups = ref<Stats[]>([])
+const deliveries = ref<DeliveryStats>({ deliveries: 0, duplicateDeliveries: 0, alertEvents: 0 })
+const definitions = ref<MetricDefinition[]>([])
 const updatedAt = ref('')
 const asOf = ref(0)
 const minePath = computed(() =>
@@ -92,12 +115,15 @@ async function refresh() {
   if (filters.service) query.set('service', filters.service)
   if (filters.environment) query.set('environment', filters.environment)
   try {
-    const data = await createApi(props.authorization).request<{ groups: Stats[] }>(
-      '/operations/incidents?' + query,
-      { signal: controller.signal },
-    )
+    const data = await createApi(props.authorization).request<{
+      groups: Stats[]
+      deliveries?: DeliveryStats
+      definitions?: MetricDefinition[]
+    }>('/operations/incidents?' + query, { signal: controller.signal })
     if (!controller.signal.aborted) {
       groups.value = data.groups
+      deliveries.value = data.deliveries ?? { deliveries: 0, duplicateDeliveries: 0, alertEvents: 0 }
+      definitions.value = data.definitions ?? []
       displayedFilters.value = filters
       asOf.value = end
       updatedAt.value = new Date(end).toLocaleString('zh-CN')
@@ -105,6 +131,8 @@ async function refresh() {
   } catch (cause) {
     if (controller.signal.aborted) return
     groups.value = []
+    deliveries.value = { deliveries: 0, duplicateDeliveries: 0, alertEvents: 0 }
+    definitions.value = []
     if (cause instanceof ApiError && cause.status === 401) emit('unauthorized')
     else error.value = errorMessage(cause)
   } finally {
@@ -265,6 +293,20 @@ onUnmounted(() => {
         查看同一服务与环境的事件
       </el-button>
       <p>事件按首次发生时间纳入统计。认领与恢复时长各使用已有时间戳的事件作为分母。</p>
+      <section class="ops-deliveries" aria-label="告警流量口径">
+        <article class="stat">
+          <span>告警投递数（含重复）</span><strong>{{ deliveries.deliveries }}</strong>
+        </article>
+        <article class="stat">
+          <span>其中重复投递</span><strong>{{ deliveries.duplicateDeliveries }}</strong>
+        </article>
+        <article class="stat">
+          <span>有效 Alert Event 数</span><strong>{{ deliveries.alertEvents }}</strong>
+        </article>
+      </section>
+      <p class="ops-deliveries__note">
+        投递量按收到的投递行数计（含重复投递）；有效告警按去重后的 Alert Event 计；聚合后事件按 Incident 首次发生时间计。三者分列，不混算。
+      </p>
       <div class="ops-chart" aria-label="服务处置分布">
         <h2>服务处置分布</h2>
         <div ref="chartRef" class="ops-chart__canvas"></div>
@@ -288,7 +330,22 @@ onUnmounted(() => {
           </el-table-column>
         </el-table>
       </div>
+      <details v-if="definitions.length" class="ops-definitions">
+        <summary>指标口径说明</summary>
+        <el-table :data="definitions" row-key="key">
+          <el-table-column prop="label" label="指标" min-width="140" />
+          <el-table-column prop="timeField" label="时间字段" min-width="200" />
+          <el-table-column prop="definition" label="定义" min-width="280" />
+          <el-table-column prop="exclusion" label="排除条件" min-width="220" />
+          <el-table-column prop="denominator" label="分母 / 口径" min-width="200" />
+        </el-table>
+      </details>
     </template>
+    <CostPanel
+      v-if="!overview && canReadCost"
+      :authorization="authorization"
+      @unauthorized="emit('unauthorized')"
+    />
   </main>
 </template>
 <style scoped>
@@ -313,5 +370,25 @@ onUnmounted(() => {
 .ops-chart__canvas {
   width: 100%;
   height: 260px;
+}
+.ops-deliveries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 12px 4px;
+}
+.ops-deliveries__note {
+  margin: 0 0 12px;
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+.ops-definitions {
+  margin-block: 16px 24px;
+}
+.ops-definitions summary {
+  cursor: pointer;
+  color: var(--ui-ink);
+  font-weight: 600;
+  margin-bottom: 8px;
 }
 </style>

@@ -41,6 +41,25 @@ test('运营看板提交筛选并显示样本分母，事件追踪按页查看�
             mttrSeconds: 60,
           },
         ],
+        deliveries: { deliveries: 5, duplicateDeliveries: 2, alertEvents: 3 },
+        definitions: [
+          {
+            key: 'deliveries',
+            label: '告警投递数',
+            timeField: 'alert_delivery.received_at',
+            definition: '时间窗内收到的全部告警投递行数，包含重复投递。',
+            exclusion: '按服务/环境权限过滤；无其他排除。',
+            denominator: '不去重，与有效告警数和聚合后事件数分列。',
+          },
+          {
+            key: 'alertEvents',
+            label: '有效 Alert Event 数',
+            timeField: 'alert_delivery.received_at',
+            definition: '时间窗内至少有一条投递的去重告警事件数（COUNT DISTINCT alert_event.id）。',
+            exclusion: '按服务/环境权限过滤。',
+            denominator: '与告警投递数分列，不把重复投递算作多条告警。',
+          },
+        ],
       }
     } else if (url.pathname.endsWith('/trace')) {
       const second = url.searchParams.get('page') === '2'
@@ -82,6 +101,15 @@ test('运营看板提交筛选并显示样本分母，事件追踪按页查看�
   await expect(page.getByRole('cell', { name: '60 秒（1）', exact: true })).toBeVisible()
   expect(statsRequests).toBe(countBeforeThemeChange)
   await themeButton.click()
+  await expect(page.getByLabel('告警流量口径')).toContainText('5')
+  await expect(page.getByLabel('告警流量口径')).toContainText('2')
+  await expect(page.getByLabel('告警流量口径')).toContainText('3')
+  await expect(
+    page.getByText('投递量按收到的投递行数计（含重复投递）；有效告警按去重后的 Alert Event 计；聚合后事件按 Incident 首次发生时间计。三者分列，不混算。'),
+  ).toBeVisible()
+  await page.getByText('指标口径说明', { exact: true }).click()
+  await expect(page.getByRole('cell', { name: '告警投递数', exact: true })).toBeVisible()
+  await expect(page.getByRole('cell', { name: '有效 Alert Event 数', exact: true })).toBeVisible()
   await page.getByLabel('服务名').fill('order-service')
   await pickOption(page, '环境', 'dev')
   await page.getByRole('button', { name: '查询', exact: true }).click()

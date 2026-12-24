@@ -93,7 +93,7 @@ npm run dev
 | PRD | 已有入口 | 范围与缺口 |
 | --- | --- | --- |
 | UI-01 登录与工作空间 | / | 登录、退出及业务管理中的当前身份和权限范围。 |
-| UI-02 概览 | /#/dashboard | 按服务、环境和时间显示已授权的 Incident 总数、处置中和已关闭，并可跳到对应事件。按相同范围显示 SEV1/2 活跃数、未认领及最久等待时间，并链接我的工单。依赖健康仍需汇总接口。 |
+| UI-02 概览 | /#/dashboard | 按服务、环境和时间显示已授权的 Incident 总数、处置中和已关闭，并可跳到对应事件。按相同范围显示 SEV1/2 活跃数、未认领及最久等待时间，并链接我的工单。依赖健康仍需汇总接口。运营看板 /#/operations 另含模型成本面板：按 `cost:read` 权限控制（V66 默认仅管理员角色拥有），按模型/会话分组、1/7/30 天，估算与实际成本分列并标注，不跨币种汇总。 |
 | UI-03 事件列表 | /#/incidents?service=orders&environment=prod | 九个筛选维度（状态、环境、服务、严重级别、责任人、未认领、来源、起止时间）及分页写入 URL；详情列表字段含 `IncidentView` 19 字段。剩余：列表导出与总数权限过滤的验收证据待补。 |
 | UI-04 事件详情 | /#/incidents/{incidentId} | 详情支持 alerts、timeline、business、trace、relations、silences 标签；恢复验证在工单标签里。 |
 | UI-05 AI 诊断 | /#/incidents/{incidentId}/diagnosis | 当前与历史诊断、进度和报告。 |
