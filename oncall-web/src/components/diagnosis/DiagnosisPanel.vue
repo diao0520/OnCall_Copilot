@@ -10,6 +10,7 @@ import {
   createDiagnosisRequest,
   diagnosisLabels,
   diagnosisErrorMessage,
+  diagnosisRequestErrorMessage,
   diagnosisTerminal,
   watchDiagnosisProgress,
 } from '@/api/diagnosis'
@@ -18,6 +19,7 @@ import type {
   DiagnosisSession,
   DiagnosisSnapshot,
   Feedback,
+  FeedbackCorrectionInput,
   ModelStatus,
 } from '@/api/diagnosis'
 
@@ -204,7 +206,9 @@ async function start(): Promise<void> {
     } else {
       if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500)
         pending.value = undefined
-      handleError(cause)
+      if (cause instanceof ApiError && cause.code.startsWith('DIAGNOSIS_') && cause.status === 429)
+        error.value = diagnosisRequestErrorMessage(cause)
+      else handleError(cause)
     }
   } finally {
     saving.value = false
@@ -231,23 +235,65 @@ async function cancel(): Promise<void> {
 }
 async function feedback(value: Feedback): Promise<void> {
   if (!selected.value || feedbackSaving.value) return
+  if (value === 'INACCURATE') {
+    openCorrection()
+    return
+  }
+  await submitFeedback({ value })
+}
+async function submitFeedback(payload: FeedbackCorrectionInput): Promise<boolean> {
+  if (!selected.value || feedbackSaving.value) return false
   feedbackSaving.value = true
   const generation = selectionGeneration
   error.value = ''
   try {
     const session = await api.request<DiagnosisSession>(
       '/diagnoses/' + encodeURIComponent(selected.value.sessionId) + '/feedback',
-      { method: 'POST', body: JSON.stringify({ value }), signal: controller.signal },
+      { method: 'POST', body: JSON.stringify(payload), signal: controller.signal },
     )
-    if (generation !== selectionGeneration || controller.signal.aborted) return
+    if (generation !== selectionGeneration || controller.signal.aborted) return false
     put(session)
     if (selectedId.value === session.sessionId) selected.value = session
     notice.value = '反馈已保存。'
+    return true
   } catch (cause) {
     handleError(cause)
+    return false
   } finally {
     feedbackSaving.value = false
   }
+}
+const correctionOpen = ref(false)
+const correctionCandidateId = ref('')
+const correctionRootCause = ref('')
+const correctionReason = ref('')
+const correctionError = ref('')
+const correctionCandidates = computed(() => selected.value?.report?.possibleCauses ?? [])
+function openCorrection(): void {
+  if (!selected.value || selected.value.report === null) return
+  correctionCandidateId.value = selected.value.feedbackCandidateId || ''
+  correctionRootCause.value = selected.value.confirmedRootCause || ''
+  correctionReason.value = selected.value.feedbackReason || ''
+  correctionError.value = ''
+  correctionOpen.value = true
+}
+function closeCorrection(): void {
+  correctionOpen.value = false
+  correctionError.value = ''
+}
+async function saveCorrection(): Promise<void> {
+  const rootCause = correctionRootCause.value.trim()
+  const reason = correctionReason.value.trim()
+  if (!rootCause && !reason) {
+    correctionError.value = '请填写人工确认的最终根因或修正说明。'
+    return
+  }
+  const payload: FeedbackCorrectionInput = { value: 'INACCURATE' }
+  if (correctionCandidateId.value) payload.candidateId = correctionCandidateId.value
+  if (reason) payload.reason = reason
+  if (rootCause) payload.confirmedRootCause = rootCause
+  const saved = await submitFeedback(payload)
+  if (saved) closeCorrection()
 }
 async function checkModel(): Promise<void> {
   if (modelChecking.value) return
@@ -298,7 +344,12 @@ function sourceAnchor(kind: 'tool' | 'knowledge', id: string): string {
  * 因此视图不切换，抽屉保持打开。用脚本改 hash 不会产生 :target。
  */
 
-const confidenceLabels: Record<string, string> = { LOW: '低', MEDIUM: '中', HIGH: '高' }
+const confidenceLabels: Record<string, string> = {
+  INSUFFICIENT: '证据不足',
+  LOW: '低',
+  MEDIUM: '中',
+  HIGH: '高',
+}
 const riskLabels: Record<string, string> = { LOW: '低', MEDIUM: '中', HIGH: '高' }
 const feedbackLabels: Record<Feedback, string> = {
   HELPFUL: '有帮助',
@@ -556,16 +607,47 @@ function onHistoryChange(id: string): void {
         >
           <el-space wrap>
             <strong>{{ cause.title }}</strong>
+            <el-tag v-if="cause.hypothesisId" size="small" effect="plain">{{
+              cause.hypothesisId
+            }}</el-tag>
             <el-tag type="warning" effect="plain"
-              >待验证 · 置信度{{ confidenceLabels[cause.confidence] || '未知' }}</el-tag
+              >待验证 · 置信度{{
+                confidenceLabels[cause.confidenceLabel || cause.confidence || ''] || '未知'
+              }}</el-tag
             >
           </el-space>
-          <p class="diagnosis-text">{{ cause.reason }}</p>
+          <p class="diagnosis-text">{{ cause.reasoningSummary || cause.reason }}</p>
           <p v-if="cause.evidenceSupport" class="diagnosis-text">
             证据支持：<span>{{ cause.evidenceSupport }}</span>
           </p>
-          <p v-if="cause.evidenceIds.length" class="diagnosis-muted">
-            引用 {{ cause.evidenceIds.join('、') }}
+          <p
+            v-if="
+              (cause.contradictingEvidenceIds || cause.refutingEvidenceIds || []).length > 0
+            "
+            class="diagnosis-muted"
+          >
+            反驳引用
+            {{ (cause.contradictingEvidenceIds || cause.refutingEvidenceIds || []).join('、') }}
+          </p>
+          <p
+            v-if="(cause.supportingEvidenceIds || cause.evidenceIds || []).length > 0"
+            class="diagnosis-muted"
+          >
+            支持引用 {{ (cause.supportingEvidenceIds || cause.evidenceIds || []).join('、') }}
+          </p>
+          <template v-if="cause.verificationActions?.length">
+            <p class="diagnosis-muted">验证动作</p>
+            <ul class="diagnosis-sources">
+              <li v-for="(item, i) in cause.verificationActions" :key="'va' + i">
+                {{ item }}
+              </li>
+            </ul>
+          </template>
+          <p v-for="(item, i) in cause.riskWarnings || []" :key="'rw' + i" class="diagnosis-muted">
+            风险提示：{{ item }}
+          </p>
+          <p v-for="(item, i) in cause.unknowns || []" :key="'un' + i" class="diagnosis-muted">
+            未知项：{{ item }}
           </p>
         </el-card>
         <el-empty
@@ -653,6 +735,24 @@ function onHistoryChange(id: string): void {
             {{ limitation }}
           </li>
         </ul>
+        <el-card
+          v-if="selected.confirmedRootCause || selected.originalRootCause"
+          shadow="never"
+          class="diagnosis-correction-result"
+        >
+          <template v-if="selected.confirmedRootCause">
+            <h4>人工确认的最终根因</h4>
+            <p class="diagnosis-text">{{ selected.confirmedRootCause }}</p>
+          </template>
+          <template v-if="selected.originalRootCause">
+            <h4>模型原结论（保留，不被覆盖）</h4>
+            <p class="diagnosis-text">{{ selected.originalRootCause }}</p>
+          </template>
+          <p v-if="selected.correctedBy" class="diagnosis-muted">
+            修正人 {{ selected.correctedBy
+            }}<span v-if="selected.correctedAt"> · {{ formatTime(selected.correctedAt) }}</span>
+          </p>
+        </el-card>
         <el-space wrap class="diagnosis-feedback">
           <span>这份报告是否有帮助？</span>
           <el-button
@@ -666,7 +766,84 @@ function onHistoryChange(id: string): void {
           >
             {{ label }}
           </el-button>
+          <el-button
+            v-if="selected.report.possibleCauses.length || selected.report.summary"
+            :disabled="feedbackSaving"
+            @click="openCorrection"
+          >
+            修正根因
+          </el-button>
         </el-space>
+        <el-card v-if="correctionOpen" shadow="never" class="diagnosis-correction-form">
+          <h4>更正候选根因并确认最终根因</h4>
+          <el-form label-position="top">
+            <el-form-item label="候选原因（可选）">
+              <el-select
+          v-model="correctionCandidateId"
+          clearable
+          filterable
+          placeholder="选择被更正的候选原因"
+        >
+          <el-option
+            v-for="cause in correctionCandidates"
+            :key="cause.hypothesisId || cause.title"
+            :label="(cause.hypothesisId ? cause.hypothesisId + ' · ' : '') + cause.title"
+            :value="cause.hypothesisId || ''"
+          />
+        </el-select>
+            </el-form-item>
+            <el-form-item label="人工确认的最终根因">
+              <el-input
+                v-model="correctionRootCause"
+                type="textarea"
+                :rows="2"
+                maxlength="1000"
+                show-word-limit
+                placeholder="例如：数据库慢查询导致连接池耗尽"
+              />
+            </el-form-item>
+            <el-form-item label="修正说明（可选）">
+              <el-input
+                v-model="correctionReason"
+                type="textarea"
+                :rows="2"
+                maxlength="500"
+                show-word-limit
+                placeholder="说明修正依据或证据来源"
+              />
+            </el-form-item>
+          </el-form>
+          <p v-if="correctionError" class="diagnosis-correction-error">{{ correctionError }}</p>
+          <el-space wrap>
+            <el-button type="primary" :loading="feedbackSaving" @click="saveCorrection">
+              提交修正
+            </el-button>
+            <el-button :disabled="feedbackSaving" @click="closeCorrection">取消</el-button>
+          </el-space>
+          <p class="diagnosis-muted">
+            原始模型结论和历次修订会保留用于评测，不会被覆盖。
+          </p>
+        </el-card>
+        <el-collapse
+          v-if="selected.feedbackRevisions?.length"
+          class="diagnosis-revisions"
+        >
+          <el-collapse-item name="revisions" :title="`修正历史（${selected.feedbackRevisions.length}）`">
+            <ul class="diagnosis-limitations">
+              <li v-for="rev in selected.feedbackRevisions" :key="rev.revisionNo">
+                <strong>第 {{ rev.revisionNo }} 次 · {{ rev.feedbackValue }}</strong>
+                <span v-if="rev.candidateId"> · 候选 {{ rev.candidateId }}</span>
+                <span v-if="rev.userId"> · {{ rev.userId }}</span>
+                <span v-if="rev.createdAt"> · {{ formatTime(rev.createdAt) }}</span>
+                <div v-if="rev.confirmedRootCause">确认根因：{{ rev.confirmedRootCause }}</div>
+                <div v-if="rev.reason">说明：{{ rev.reason }}</div>
+                <div v-if="rev.originalRootCause" class="diagnosis-muted">
+                  原结论：{{ rev.originalRootCause }}
+                </div>
+              </li>
+            </ul>
+          </el-collapse-item>
+        </el-collapse>
       </template>
       <el-empty
         v-else-if="diagnosisTerminal(selected.status)"
@@ -828,6 +1005,25 @@ function onHistoryChange(id: string): void {
   padding-top: 16px;
   border-top: 1px solid #e8edf3;
   font-size: 12px;
+}
+.diagnosis-correction-result,
+.diagnosis-correction-form {
+  margin-top: 14px;
+  background: #f4f8fc;
+}
+.diagnosis-correction-form h4 {
+  margin-top: 0;
+}
+.diagnosis-correction-error {
+  color: #ae3845;
+  font-size: 12px;
+  margin: 0 0 8px;
+}
+.diagnosis-revisions {
+  margin-top: 14px;
+}
+.diagnosis-revisions h4 {
+  margin-top: 14px;
 }
 @media (max-width: 600px) {
   .diagnosis-panel {

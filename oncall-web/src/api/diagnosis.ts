@@ -1,4 +1,4 @@
-import { ApiError, createApi } from '@/api/client'
+import { ApiError, createApi, errorMessage } from '@/api/client'
 import type { Incident } from '@/types'
 import type { ReportToolSource } from '@/api/tools'
 
@@ -51,10 +51,19 @@ export interface DiagnosisReport {
   }[]
   possibleCauses: {
     title: string
-    confidence: string
-    reason: string
-    evidenceIds: string[]
+    confidenceLabel?: string
+    confidence?: string
+    reasoningSummary?: string
+    reason?: string
+    supportingEvidenceIds?: string[]
+    evidenceIds?: string[]
     evidenceSupport?: string
+    hypothesisId?: string
+    contradictingEvidenceIds?: string[]
+    refutingEvidenceIds?: string[]
+    verificationActions?: string[]
+    riskWarnings?: string[]
+    unknowns?: string[]
   }[]
   troubleshootingSteps: {
     order: number
@@ -69,6 +78,22 @@ export interface DiagnosisReport {
   limitations: string[]
 }
 export type Feedback = 'HELPFUL' | 'INACCURATE' | 'INSUFFICIENT_EVIDENCE'
+export interface FeedbackRevision {
+  revisionNo: number
+  userId: string
+  feedbackValue: string
+  candidateId: string | null
+  confirmedRootCause: string | null
+  reason: string | null
+  originalRootCause: string | null
+  createdAt: string
+}
+export interface FeedbackCorrectionInput {
+  value: Feedback
+  candidateId?: string
+  reason?: string
+  confirmedRootCause?: string
+}
 export interface DiagnosisSession {
   sessionId: string
   incidentId: string
@@ -87,6 +112,13 @@ export interface DiagnosisSession {
   evidence: unknown[]
   report: DiagnosisReport | null
   feedback: string | null
+  feedbackCandidateId?: string | null
+  feedbackReason?: string | null
+  confirmedRootCause?: string | null
+  originalRootCause?: string | null
+  correctedBy?: string | null
+  correctedAt?: string | null
+  feedbackRevisions?: FeedbackRevision[]
   evidenceCurrent: boolean
 }
 export interface ModelStatus {
@@ -153,6 +185,28 @@ const diagnosisFailureMessages: Readonly<Record<string, string>> = {
 export function diagnosisErrorMessage(code: string | null): string {
   if (code && Object.hasOwn(diagnosisFailureMessages, code)) return diagnosisFailureMessages[code]!
   return '暂时无法完成诊断，请核对服务和任务状态后重试。'
+}
+const diagnosisRequestMessages: Readonly<Record<string, string>> = {
+  DIAGNOSIS_USER_DAILY_LIMIT:
+    '当前账户今日诊断次数已达上限，事件仍可正常处理，请稍后由管理员调整配额后再试。',
+  DIAGNOSIS_ENVIRONMENT_DAILY_LIMIT:
+    '当前环境今日诊断次数已达上限，事件仍可正常处理，请稍后由管理员调整配额后再试。',
+  DIAGNOSIS_TEAM_DAILY_LIMIT:
+    '该事件所属团队今日诊断次数已达上限，事件仍可正常处理，请稍后由管理员调整配额后再试。',
+  DIAGNOSIS_INCIDENT_COOLDOWN:
+    '同一事件刚刚发起过诊断，冷却时间内请查看已有诊断记录，或由有权用户显式重试。',
+  DIAGNOSIS_INCIDENT_RATE_LIMIT: '该事件近一小时诊断次数已达上限，请稍后重试或查看已有诊断记录。',
+  AGENT_BUDGET_EXCEEDED:
+    '诊断模型成本预算已达上限，已暂停新建自动诊断；事件仍可正常处理，可转人工排查或由管理员调整预算后再试。',
+  DIAGNOSIS_QUEUE_FULL: '当前诊断队列已满，事件仍可正常处理，请稍后重试。',
+  DIAGNOSIS_RETRY_LIMIT: '该诊断重试链已达 3 次上限，请基于现有证据人工核查。',
+}
+export function diagnosisRequestErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && Object.hasOwn(diagnosisRequestMessages, error.code)) {
+    const suffix = error.requestId ? '（请求编号：' + error.requestId + '）' : ''
+    return diagnosisRequestMessages[error.code]! + suffix
+  }
+  return errorMessage(error)
 }
 export function diagnosisTerminal(status: string): boolean {
   return ['COMPLETED', 'FAILED', 'PARTIAL', 'CANCELLED'].includes(status)

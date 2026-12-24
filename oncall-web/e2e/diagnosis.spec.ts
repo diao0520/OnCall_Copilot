@@ -22,9 +22,9 @@ const report = {
   possibleCauses: [
     {
       title: '连接池资源不足',
-      confidence: 'MEDIUM',
-      reason: '尚未确认，需要实时证据。',
-      evidenceIds: ['chunk-1'],
+      confidenceLabel: 'MEDIUM',
+      reasoningSummary: '尚未确认，需要实时证据。',
+      supportingEvidenceIds: ['chunk-1'],
     },
   ],
   troubleshootingSteps: [
@@ -529,4 +529,87 @@ test('选择历史先隐藏缓存，慢响应不能覆盖后来选定的报告',
   await expect(page.getByText('旧诊断已无权访问', { exact: true })).toBeVisible()
   await expect(page.getByText('最新报告', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('历史诊断记录', { exact: true })).toHaveCount(0)
+})
+
+test('FR-036 人工更正候选根因后保留原结论与修正历史', async ({ page }) => {
+  const correctedReport = {
+    ...report,
+    possibleCauses: [
+      {
+        title: '连接池资源不足',
+        confidenceLabel: 'MEDIUM',
+        reasoningSummary: '尚未确认，需要实时证据。',
+        supportingEvidenceIds: ['chunk-1'],
+        hypothesisId: 'H1',
+      },
+    ],
+  }
+  let current: Record<string, unknown> = {
+    ...session('COMPLETED'),
+    report: correctedReport,
+    feedback: null,
+    evidenceCurrent: true,
+  }
+  let payload: unknown
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    let data: unknown
+    if (path.endsWith('/diagnosis-model'))
+      return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+    if (path.endsWith('/diagnosis-preview')) data = snapshot
+    else if (path.endsWith('/feedback')) {
+      payload = req.postDataJSON()
+      current = {
+        ...current,
+        feedback: 'INACCURATE',
+        feedbackCandidateId: 'H1',
+        feedbackReason: '慢查询日志显示锁等待',
+        confirmedRootCause: '数据库慢查询',
+        originalRootCause: 'H1 连接池资源不足',
+        correctedBy: 'admin',
+        correctedAt: '2026-10-31T01:25:00Z',
+        feedbackRevisions: [
+          {
+            revisionNo: 1,
+            userId: 'admin',
+            feedbackValue: 'INACCURATE',
+            candidateId: 'H1',
+            confirmedRootCause: '数据库慢查询',
+            reason: '慢查询日志显示锁等待',
+            originalRootCause: 'H1 连接池资源不足',
+            createdAt: '2026-10-31T01:25:00Z',
+          },
+        ],
+      }
+      data = current
+    } else if (path.endsWith('/diagnoses')) data = [current]
+    else if (path.endsWith('/diagnoses/session-1')) data = current
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/' + incident.incidentId)) data = incident
+    else data = { items: [incident], total: 1, page: 1, size: 20 }
+    await route.fulfill({ json: { code: 'OK', data } })
+  })
+  await open(page)
+  await expect(page.getByText('可能原因 · 尚未确认', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '不准确', exact: true }).click()
+  await expect(page.getByText('更正候选根因并确认最终根因', { exact: true })).toBeVisible()
+  await pickOption(page, '候选原因（可选）', 'H1')
+  await page.getByLabel('人工确认的最终根因').fill('数据库慢查询')
+  await page.getByLabel('修正说明（可选）').fill('慢查询日志显示锁等待')
+  await page.getByRole('button', { name: '提交修正', exact: true }).click()
+  await expect
+    .poll(() => payload)
+    .toEqual({
+      value: 'INACCURATE',
+      candidateId: 'H1',
+      reason: '慢查询日志显示锁等待',
+      confirmedRootCause: '数据库慢查询',
+    })
+  await expect(page.getByText('人工确认的最终根因', { exact: true })).toBeVisible()
+  await expect(page.getByText('数据库慢查询', { exact: true })).toBeVisible()
+  await expect(page.getByText('模型原结论（保留，不被覆盖）', { exact: true })).toBeVisible()
+  await expect(page.getByText('H1 连接池资源不足', { exact: false }).first()).toBeVisible()
+  await expect(page.getByText(/修正人 admin/)).toBeVisible()
+  await expect(page.getByText('修正历史（1）', { exact: true })).toBeVisible()
 })

@@ -4,6 +4,7 @@ import {
   createDiagnosisRequest,
   diagnosisTerminal,
   diagnosisErrorMessage,
+  diagnosisRequestErrorMessage,
   SseProgressDecoder,
   watchDiagnosisProgress,
 } from '@/api/diagnosis'
@@ -275,6 +276,33 @@ describe('诊断失败的安全提示', () => {
     ]) {
       expect(diagnosisErrorMessage(value)).toBe(expected)
     }
+  })
+  it('配额与冷却类的请求错误给出可操作说明并附带请求编号', () => {
+    const cases: Array<[string, RegExp]> = [
+      ['DIAGNOSIS_USER_DAILY_LIMIT', /今日诊断次数/],
+      ['DIAGNOSIS_ENVIRONMENT_DAILY_LIMIT', /当前环境今日诊断次数/],
+      ['DIAGNOSIS_TEAM_DAILY_LIMIT', /所属团队今日诊断次数/],
+      ['DIAGNOSIS_INCIDENT_COOLDOWN', /冷却时间/],
+      ['DIAGNOSIS_INCIDENT_RATE_LIMIT', /近一小时/],
+      ['DIAGNOSIS_QUEUE_FULL', /队列已满/],
+      ['DIAGNOSIS_RETRY_LIMIT', /3 次/],
+      ['AGENT_BUDGET_EXCEEDED', /成本预算已达上限/],
+    ]
+    for (const [code, pattern] of cases) {
+      const message = diagnosisRequestErrorMessage(new ApiError(429, code, '诊断请求未完成'))
+      expect(message).toMatch(pattern)
+      expect(message).not.toContain(code)
+      expect(message).not.toContain('诊断请求未完成')
+    }
+    expect(
+      diagnosisRequestErrorMessage(new ApiError(429, 'DIAGNOSIS_QUEUE_FULL', 'x', 'req-42')),
+    ).toContain('（请求编号：req-42）')
+  })
+  it('非 ApiError 或未收录的错误码沿用通用错误展示', () => {
+    expect(diagnosisRequestErrorMessage(new Error('网络中断'))).toBe('网络中断')
+    expect(diagnosisRequestErrorMessage('boom')).toBe('操作失败，请稍后重试')
+    const other = new ApiError(500, 'INTERNAL_ERROR', '服务内部错误', 'req-7')
+    expect(diagnosisRequestErrorMessage(other)).toBe('服务内部错误（请求编号：req-7）')
   })
 })
 it('心跳维持原连接，工具和终态通过同一连接交付', async () => {
