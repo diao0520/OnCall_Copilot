@@ -211,3 +211,160 @@ export function knowledgeUploadForm(
   form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }))
   return form
 }
+
+export type EvaluationStrategy = 'KEYWORD' | 'BM25' | 'DENSE' | 'HYBRID'
+export const evaluationStrategies: { value: EvaluationStrategy; label: string }[] = [
+  { value: 'KEYWORD', label: '关键词（SQL 包含计数）' },
+  { value: 'BM25', label: 'BM25 稀疏检索' },
+  { value: 'DENSE', label: '向量语义（需启用 Embedding）' },
+  { value: 'HYBRID', label: '混合 RRF（需启用 Embedding）' },
+]
+export const evaluationStates: Record<string, string> = {
+  QUEUED: '排队中',
+  RUNNING: '执行中',
+  COMPLETED: '已完成',
+  FAILED: '失败',
+}
+export const evaluationFailureCodes: Record<string, string> = {
+  NO_CANDIDATES: '没有任何候选',
+  EXPECTED_DOC_NOT_RETRIEVED: '未检索到预期文档',
+  EXPECTED_DOC_BELOW_TOPK: '预期文档排在 TopK 之外',
+  UNANSWERABLE_RETRIEVED: '无答案题仍返回了文档',
+}
+export const evaluationRunErrors: Record<string, string> = {
+  VECTOR_NOT_CONFIGURED: '向量检索未启用，DENSE/HYBRID 评测需先配置 Embedding 服务',
+  EVALUATION_FAILED: '评测执行失败，请查看服务端日志后重试',
+  DATASET_VERSION_NOT_FOUND: '评测数据集版本不存在',
+}
+export interface EvaluationAccepted {
+  runId: string
+  status: string
+}
+export interface EvaluationTargetCheck {
+  metric: string
+  comparator: string
+  target: number
+  actual: number
+  passed: boolean
+}
+export interface EvaluationMetrics {
+  totalCases: number
+  answerableCases: number
+  unanswerableCases: number
+  passedCases: number
+  failedCases: number
+  recallAt5?: number | null
+  recallAt10?: number | null
+  mrrAt10?: number | null
+  ndcgAt10?: number | null
+  recallAtK?: number | null
+  mrrAtK?: number | null
+  ndcgAtK?: number | null
+  p95LatencyMs: number
+  noAnswerEmptyRate?: number | null
+  unanswerableNonEmptyRate?: number | null
+  generationQuality: string
+  metricScope: string
+  targets: EvaluationTargetCheck[]
+}
+export interface EvaluationCandidate {
+  rank: number
+  docId: string
+  chunkId: string
+  title: string
+  sectionTitle: string
+  startLine: number
+  endLine: number
+  score: number
+  keywordRank?: number | null
+  denseRank?: number | null
+}
+export interface EvaluationCase {
+  caseId: string
+  query: string
+  answerable: boolean
+  expectedDocIds: string[]
+  actualDocIds: string[]
+  candidates: EvaluationCandidate[]
+  firstRelevantRank?: number | null
+  recallAtK: number
+  reciprocalRank: number
+  ndcgAtK: number
+  latencyMs: number
+  failureCode?: string | null
+  passed: boolean
+}
+export interface EvaluationRunView {
+  runId: string
+  datasetVersion: string
+  strategy: string
+  topK: number
+  rrfK: number
+  status: string
+  requestedBy: string
+  gitCommit?: string | null
+  embeddingModel?: string | null
+  embeddingDimension?: number | null
+  indexType?: string | null
+  hardware?: string | null
+  startedAt?: string | null
+  completedAt?: string | null
+  durationMs?: number | null
+  errorCode?: string | null
+  metrics?: EvaluationMetrics | null
+  cases: EvaluationCase[]
+}
+export interface EvaluationFormInput {
+  strategy: EvaluationStrategy
+  topK: number
+  rrfK: number
+  datasetVersion: string
+}
+/** 校验与后端 `RunRequest` 相同的边界；返回空串代表通过。 */
+export function validateEvaluationForm(input: EvaluationFormInput): string {
+  if (!evaluationStrategies.some((item) => item.value === input.strategy))
+    return '请选择支持的评测策略'
+  if (!Number.isInteger(input.topK) || input.topK < 1 || input.topK > 20)
+    return 'TopK 需为 1–20 的整数'
+  if (!Number.isInteger(input.rrfK) || input.rrfK < 1 || input.rrfK > 1000)
+    return 'RRF k 需为 1–1000 的整数'
+  const version = input.datasetVersion.trim()
+  if (!version) return '请填写评测数据集版本'
+  if (version.length > 64) return '评测数据集版本不能超过 64 个字符'
+  return ''
+}
+export function evaluationPayload(input: EvaluationFormInput): {
+  datasetVersion: string
+  strategy: EvaluationStrategy
+  topK: number
+  rrfK: number
+} {
+  return {
+    datasetVersion: input.datasetVersion.trim(),
+    strategy: input.strategy,
+    topK: input.topK,
+    rrfK: input.rrfK,
+  }
+}
+export function evaluationTerminal(status: string): boolean {
+  return status === 'COMPLETED' || status === 'FAILED'
+}
+export function evaluationExportPath(runId: string, format: 'markdown' | 'csv'): string {
+  return '/knowledge/evaluations/' + encodeURIComponent(runId) + '?format=' + format
+}
+export function evaluationFailureLabel(code?: string | null): string {
+  if (!code) return '无'
+  return evaluationFailureCodes[code] ?? code
+}
+export function evaluationRunErrorLabel(code?: string | null): string {
+  if (!code) return ''
+  return evaluationRunErrors[code] ?? '评测失败（' + code + '）'
+}
+export function formatMetric(value?: number | null, digits = 3): string {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '—'
+}
+export function formatRate(value?: number | null, digits = 1): string {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? (value * 100).toFixed(digits) + '%'
+    : '—'
+}

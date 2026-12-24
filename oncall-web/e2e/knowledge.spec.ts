@@ -1,4 +1,4 @@
-import { mockSession } from './auth'
+import { defaultProfile, mockSession } from './auth'
 import { expect, test } from '@playwright/test'
 import { pickOption, selectBox, expectSelected } from './ui'
 const document = {
@@ -39,8 +39,16 @@ const chunk = {
   textContent: '# 连接池\nHikariPool <script>alert(1)</script>\n排查连接占用',
   textSha256: 'b'.repeat(64),
 }
-async function login(page: import('@playwright/test').Page, username = 'admin') {
+async function login(
+  page: import('@playwright/test').Page,
+  username = 'admin',
+  profile: Record<string, unknown> = defaultProfile,
+) {
   await mockSession(page)
+  if (profile !== defaultProfile)
+    await page.route('**/api/v1/auth/profile', (route) =>
+      route.fulfill({ json: { data: profile } }),
+    )
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).fill(username)
   await page.getByLabel('密码', { exact: true }).fill('test-password')
@@ -156,8 +164,17 @@ test('operator has read-only controls and mobile view has no overflow', async ({
           }
     return route.fulfill({ json: { code: 'OK', data } })
   })
-  await login(page, 'operator')
+  // 只读账号没有 `knowledge:write` / `knowledge:evaluate` 按钮权限，写操作与评测入口必须整体消失。
+  await login(page, 'operator', {
+    ...defaultProfile,
+    username: 'operator',
+    roles: ['ONCALL'],
+    permissions: defaultProfile.permissions.filter(
+      (item) => item !== 'knowledge:write' && item !== 'knowledge:evaluate',
+    ),
+  })
   await expect(page.getByRole('button', { name: '＋ 上传知识文档' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '离线检索评测', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: document.title, exact: true }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('button', { name: '审核并发布此版本' })).toHaveCount(0)

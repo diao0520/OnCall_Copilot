@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { ApiError, createApi, errorMessage } from '@/api/client'
 import KnowledgeDocumentDrawer from '@/components/knowledge/KnowledgeDocumentDrawer.vue'
+import KnowledgeEvaluationPanel from '@/components/knowledge/KnowledgeEvaluationPanel.vue'
 import {
   documentTypes,
   documentQuery,
@@ -18,9 +19,16 @@ import type {
   RetrievalStrategy,
 } from '@/api/knowledge'
 import '@/assets/styles/knowledge.css'
+import { usePermissionStore } from '@/stores/permission'
 const props = defineProps<{ authorization: string; username: string; documentId?: string }>()
 const emit = defineEmits<{ unauthorized: []; selectDocument: [id?: string] }>()
-const canManage = computed(() => props.username === 'admin')
+/**
+ * 知识库写权限改由 RBAC 按钮权限 `knowledge:write` 决定，
+ * 不再用账号名硬编码；管理员在 V61 里被授予该权限，语义与后端一致。
+ */
+const permission = usePermissionStore()
+const canManage = computed(() => permission.can('knowledge:write'))
+const canEvaluate = computed(() => permission.can('knowledge:evaluate'))
 const documents = ref<KnowledgeDocument[]>([]),
   total = ref(0),
   page = ref(1)
@@ -527,6 +535,11 @@ onUnmounted(() => {
         <p class="kb-help">排名是检索相关性排序，不是根因概率或 AI 置信度。</p>
       </div>
     </section>
+    <KnowledgeEvaluationPanel
+      v-if="canEvaluate"
+      :authorization="authorization"
+      @unauthorized="emit('unauthorized')"
+    />
     <KnowledgeDocumentDrawer
       v-if="selected"
       :key="selected"
