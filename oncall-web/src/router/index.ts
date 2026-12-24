@@ -40,6 +40,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: DefaultLayout,
+    meta: { workspace: true },
     children: [
       { path: '', redirect: '/incidents' },
       { path: 'incidents', name: 'incidents', component: IncidentsView },
