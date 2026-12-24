@@ -24,6 +24,8 @@ export interface ManagedRecord {
   name?: string
   enabled: boolean
   role?: string
+  roleIds?: string[]
+  roleCodes?: string[]
   permissions?: string[]
   permissionOverrides?: string[] | null
   lockedUntil?: string | null

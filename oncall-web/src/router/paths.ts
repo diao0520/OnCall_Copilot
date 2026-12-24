@@ -16,6 +16,8 @@ export const incidentPanels = [
 export type IncidentPanel = (typeof incidentPanels)[number]
 export type ManagementSection =
   | ManagementKind
+  | 'roles'
+  | 'menus'
   | 'dependency-rules'
   | 'maintenance-silences'
   | 'notification-channels'

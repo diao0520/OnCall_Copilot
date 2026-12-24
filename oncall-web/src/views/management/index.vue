@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import AlertPolicyAdmin from '@/components/management/AlertPolicyAdmin.vue'
+import MenuAdmin from '@/components/management/MenuAdmin.vue'
 import NotificationChannelAdmin from '@/components/management/NotificationChannelAdmin.vue'
+import RoleAdmin from '@/components/management/RoleAdmin.vue'
 import { formatTime } from '@/utils/presentation'
 import { ApiError, createApi, errorMessage } from '@/api/client'
+import { rbacApi } from '@/api/rbac'
+import type { RoleNode } from '@/api/rbac'
 import { commaValues, recordKey, permissionOverride } from '@/utils/management'
 import type { ManagementSection } from '@/router'
 import type {
@@ -16,11 +20,16 @@ import type {
 const props = defineProps<{ authorization: string; section: ManagementSection }>()
 const emit = defineEmits<{ unauthorized: []; selectSection: [section: ManagementSection] }>()
 const api = createApi(props.authorization)
+const rbac = rbacApi(props.authorization)
 const lifetime = new AbortController()
 const identity = ref<Identity>()
 const kind = ref<ManagementKind>('users')
 const policy = ref<'dependency-rules' | 'maintenance-silences'>()
 const permissionOptions = ref<PermissionOption[]>([])
+/** RBAC 角色清单，供账号角色多选绑定使用。 */
+const roleNodes = ref<RoleNode[]>([])
+const selectedRoleIds = ref<string[]>([])
+const bindingSaving = ref(false)
 const customPermissions = ref(false)
 const selectedPermissions = ref<string[]>([])
 const labels: Record<ManagementKind, string> = {
@@ -58,7 +67,27 @@ const form = reactive({
   ownerTeam: '',
 })
 const conditions = ref<RuleCondition[]>([{ field: 'service', operator: 'EQ', value: '' }])
-const admin = computed(() => identity.value?.roles.includes('ROLE_ADMIN') ?? false)
+/**
+ * `/auth/me` 返回 Spring `getAuthorities()` 的原样字符串（`.roles()` 会加 `ROLE_` 前缀），
+ * 而 `/auth/profile` 返回的是不带前缀的角色编码，两处都可能是 `ADMIN` 或 `ROLE_ADMIN`。
+ * 这里统一按"去前缀后含 ADMIN"判定，避免换数据源就丢管理入口。
+ */
+const admin = computed(() =>
+  (identity.value?.roles ?? []).some((role) => role.replace(/^ROLE_/, '') === 'ADMIN'),
+)
+/**
+ * 配置页的写入口校验：
+ * - 账号页走 RBAC 按钮权限 `system:user:add` / `system:user:edit`；
+ * - 告警来源、规则、Owner 路由等页面后端只认 `scope.admin()`（`/api/v1/admin/**` 写操作），
+ *   V61 也没有为它们定义按钮权限，所以这里按管理员角色判定，避免出现"有按钮但请求 403"。
+ */
+const writePermission = computed<string | undefined>(() => {
+  if (kind.value !== 'users') return undefined
+  return editing.value ? 'system:user:edit' : 'system:user:add'
+})
+const canWriteSection = computed(() =>
+  kind.value === 'users' ? true : admin.value,
+)
 const roleOptions = [
   { value: 'ONCALL', label: '值班人员' },
   { value: 'ADMIN', label: '管理员' },
@@ -106,6 +135,7 @@ function reset(row?: ManagedRecord) {
   selectedUser.value = row
   customPermissions.value = row?.permissionOverrides != null
   selectedPermissions.value = [...(row?.permissionOverrides ?? row?.permissions ?? [])]
+  selectedRoleIds.value = [...(row?.roleIds ?? [])]
   Object.assign(form, {
     key: row ? recordKey(kind.value, row) : '',
     expectedVersion: row?.version ?? -1,
@@ -148,6 +178,27 @@ async function load(next = kind.value) {
     loading.value = false
   }
 }
+/** 账号与角色的多对多绑定：单独走 /admin/users/{name}/roles，不混进用户表单。 */
+async function bindRoles() {
+  if (!editing.value || bindingSaving.value || saving.value || kind.value !== 'users') return
+  const username = form.key.trim()
+  if (!username) return
+  bindingSaving.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    await rbac.assignRoles(username, form.expectedVersion, selectedRoleIds.value)
+    notice.value = '角色绑定已保存'
+    bindingSaving.value = false
+    await load()
+  } catch (cause) {
+    failed(cause)
+    if (cause instanceof ApiError && cause.status === 409) error.value += '；请刷新列表后重新编辑。'
+  } finally {
+    bindingSaving.value = false
+  }
+}
+
 async function unlockUser() {
   if (!editing.value || saving.value || kind.value !== 'users') return
   saving.value = true
@@ -263,7 +314,13 @@ onMounted(async () => {
       if (props.section === 'notification-channels') return
       if (props.section === 'dependency-rules' || props.section === 'maintenance-silences') {
         policy.value = props.section
-      } else await load(props.section)
+        return
+      }
+      // 角色页与菜单页由各自组件独立加载，这里只负责传统配置页。
+      if (props.section === 'roles' || props.section === 'menus') return
+      // 账号页要展示角色多选，先取回可绑定的角色清单。
+      if (props.section === 'users') roleNodes.value = await rbac.roles(lifetime.signal)
+      await load(props.section)
     }
   } catch (cause) {
     failed(cause)
@@ -299,9 +356,23 @@ onUnmounted(() => {
     <template v-if="admin">
       <nav class="management-tabs" aria-label="业务管理分类">
         <el-button
+          :aria-pressed="section === 'roles'"
+          :class="{ active: section === 'roles' }"
+          @click="emit('selectSection', 'roles')"
+        >
+          角色
+        </el-button>
+        <el-button
+          :aria-pressed="section === 'menus'"
+          :class="{ active: section === 'menus' }"
+          @click="emit('selectSection', 'menus')"
+        >
+          菜单与权限
+        </el-button>
+        <el-button
           v-for="(label, key) in labels"
           :key="key"
-          :class="{ active: !policy && section !== 'notification-channels' && kind === key }"
+          :class="{ active: !policy && section === key }"
           :disabled="saving || loading"
           @click="emit('selectSection', key)"
         >
@@ -333,6 +404,16 @@ onUnmounted(() => {
       </nav>
       <NotificationChannelAdmin
         v-if="section === 'notification-channels'"
+        :authorization="authorization"
+        @unauthorized="emit('unauthorized')"
+      />
+      <RoleAdmin
+        v-else-if="section === 'roles'"
+        :authorization="authorization"
+        @unauthorized="emit('unauthorized')"
+      />
+      <MenuAdmin
+        v-else-if="section === 'menus'"
         :authorization="authorization"
         @unauthorized="emit('unauthorized')"
       />
@@ -369,7 +450,14 @@ onUnmounted(() => {
               >
             </el-button>
           </el-space>
-          <el-button :disabled="saving" @click="reset()">新建配置</el-button>
+          <el-button
+            v-if="canWriteSection"
+            v-permission="writePermission"
+            :disabled="saving"
+            @click="reset()"
+          >
+            新建配置
+          </el-button>
         </section>
         <el-form class="management-form" label-position="top" @submit.prevent="save">
           <h2>{{ editing ? '编辑配置' : '新建配置' }}</h2>
@@ -395,6 +483,43 @@ onUnmounted(() => {
                 />
               </el-select>
             </el-form-item>
+            <el-card shadow="never" class="permission-card">
+              <template #header>角色绑定（RBAC 多对多）</template>
+              <el-select
+                v-model="selectedRoleIds"
+                multiple
+                collapse-tags
+                collapse-tags-tooltip
+                clearable
+                aria-label="绑定角色"
+                placeholder="选择该账号拥有的角色"
+                :disabled="!editing || saving || bindingSaving"
+              >
+                <el-option
+                  v-for="role in roleNodes"
+                  :key="role.id"
+                  :label="role.name + '（' + role.code + '）'"
+                  :value="role.id"
+                />
+              </el-select>
+              <el-space wrap class="binding-actions">
+                <el-button
+                  v-permission="'system:user:edit'"
+                  type="primary"
+                  plain
+                  :disabled="!editing || saving || bindingSaving"
+                  :loading="bindingSaving"
+                  @click="bindRoles"
+                >
+                  保存角色绑定
+                </el-button>
+              </el-space>
+              <p class="muted">
+                角色决定可见菜单与按钮权限；「角色」字段保留用于兼容旧单角色配置，多角色授权以这里为准。{{
+                  roleNodes.length ? '' : '角色清单未加载，请先确认管理员权限。'
+                }}
+              </p>
+            </el-card>
             <el-form-item label="服务范围（英文逗号分隔）">
               <el-input v-model="form.services" maxlength="2000" />
             </el-form-item>
@@ -420,12 +545,18 @@ onUnmounted(() => {
             <el-space wrap>
               <el-button
                 v-if="editing && selectedUser?.lockedUntil"
+                v-permission="'system:user:edit'"
                 :disabled="saving || loading"
                 @click="unlockUser"
               >
                 解锁账号
               </el-button>
-              <el-button v-if="editing" :disabled="saving || loading" @click="revokeSessions">
+              <el-button
+                v-if="editing"
+                v-permission="'system:user:edit'"
+                :disabled="saving || loading"
+                @click="revokeSessions"
+              >
                 撤销该账号全部会话
               </el-button>
             </el-space>
@@ -563,7 +694,13 @@ onUnmounted(() => {
           <el-form-item>
             <el-checkbox v-model="form.enabled">启用配置</el-checkbox>
           </el-form-item>
-          <el-button type="primary" native-type="submit" :disabled="saving || loading">
+          <el-button
+            v-if="canWriteSection"
+            v-permission="writePermission"
+            type="primary"
+            native-type="submit"
+            :disabled="saving || loading"
+          >
             {{ saving ? '正在保存…' : '保存配置' }}
           </el-button>
         </el-form>

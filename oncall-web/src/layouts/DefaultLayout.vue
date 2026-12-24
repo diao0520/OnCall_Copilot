@@ -3,9 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useWindowSize } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
-import { navigation, navigationLabel, parseManagementSection, routeLocation } from '@/router'
+import { parseManagementSection, routeLocation } from '@/router'
 import type { ManagementSection, WorkspaceRoute } from '@/router'
 import { useAuthStore } from '@/stores/auth'
+import { usePermissionStore } from '@/stores/permission'
 import { useSessionStore } from '@/stores/session'
 import { useIncidentStore } from '@/stores/incidents'
 
@@ -18,6 +19,10 @@ const incidentStore = useIncidentStore()
 const { applied, total } = storeToRefs(incidentStore)
 const auth = useAuthStore()
 
+/** 侧边栏由 RBAC 菜单驱动：登录后取回的 MENU 节点就是导航本身。 */
+const permission = usePermissionStore()
+const { navigation } = storeToRefs(permission)
+
 /** 当前激活的一级工作区，用于高亮导航与面包屑。 */
 const workspaceTab = computed<WorkspaceRoute['kind']>(() => {
   const name = String(route.name ?? '')
@@ -26,6 +31,10 @@ const workspaceTab = computed<WorkspaceRoute['kind']>(() => {
   if (name.startsWith('incident')) return 'incidents'
   return (route.name as WorkspaceRoute['kind']) ?? 'incidents'
 })
+
+function navigationLabel(kind: WorkspaceRoute['kind']): string {
+  return navigation.value.find((entry) => entry.kind === kind)?.label ?? ''
+}
 
 /** 侧边栏折叠（若依式汉堡按钮控制），窄屏自动收起。 */
 const collapsed = ref(false)
@@ -36,8 +45,8 @@ const compact = computed(() => viewportWidth.value <= 900)
 const visited = ref<WorkspaceRoute['kind'][]>([workspaceTab.value])
 const tabs = computed(() =>
   visited.value
-    .map((kind) => navigation.find((entry) => entry.kind === kind))
-    .filter((entry): entry is (typeof navigation)[number] => !!entry),
+    .map((kind) => navigation.value.find((entry) => entry.kind === kind))
+    .filter((entry): entry is (typeof navigation.value)[number] => !!entry),
 )
 
 function rememberTab(kind: WorkspaceRoute['kind']): void {

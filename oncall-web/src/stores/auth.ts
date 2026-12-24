@@ -3,15 +3,18 @@ import { ApiError, createApi, errorMessage } from '@/api/client'
 import { loginSession } from '@/api/auth'
 import { useSessionStore } from './session'
 import { useIncidentStore } from './incidents'
+import { usePermissionStore } from './permission'
 
 export const useAuthStore = defineStore('auth', () => {
   const session = useSessionStore()
   const incidentStore = useIncidentStore()
+  const permission = usePermissionStore()
 
   /** 任何接口返回 401 时统一清除会话并回到登录页。 */
   function handleExpired(): void {
     session.clearSession()
     incidentStore.resetList()
+    permission.reset()
     session.loginError = '认证已失效，请重新登录'
   }
 
@@ -22,6 +25,8 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const token = await loginSession(name, password)
       session.setSession(token, name.trim())
+      // 登录成功即拉取导航与按钮权限；失败由 store 内部兜底为静态导航。
+      await permission.load(token)
       return true
     } catch (cause: unknown) {
       session.loginError = errorMessage(cause)
@@ -35,6 +40,7 @@ export const useAuthStore = defineStore('auth', () => {
     const token = session.authorization
     session.clearSession()
     incidentStore.resetList()
+    permission.reset()
     if (!token) return
     try {
       await createApi(token).request('/auth/logout', { method: 'POST' })

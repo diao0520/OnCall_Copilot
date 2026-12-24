@@ -39,7 +39,11 @@ async function setup(page: Page, admin = true) {
       }
     } else if (path.endsWith('/incidents')) {
       data = { items: [dependent, primary], total: 2, page: 1, size: 20 }
-    } else if (path.endsWith('/admin/permissions') || path.endsWith('/admin/users')) {
+    } else if (
+      path.endsWith('/admin/permissions') ||
+      path.endsWith('/admin/users') ||
+      path.endsWith('/admin/roles')
+    ) {
       expect(admin).toBe(true)
       data = []
     } else {

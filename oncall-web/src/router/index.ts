@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import NProgress from '@/plugins/progress'
+import { usePermissionStore } from '@/stores/permission'
 import { useSessionStore } from '@/stores/session'
 import { incidentPanels } from './paths'
 import type { ManagementSection, WorkspaceRoute } from './paths'
@@ -15,6 +16,8 @@ const WorkOrderWorkspace = () => import('@/views/work-orders/index.vue')
 const ReliabilityWorkspace = () => import('@/views/reliability/index.vue')
 
 export const managementSections: ManagementSection[] = [
+  'roles',
+  'menus',
   'users',
   'sources',
   'rules',
@@ -88,24 +91,66 @@ export const router = createRouter({
  * 会话只存在于内存中，因此未登录时任何工作区地址都会先落到登录页，
  * 并在登录成功后回到原地址（含查询参数）。
  *
+ * 登录后的第一次导航会先拉取 RBAC 导航视图（菜单树 + 按钮权限），
+ * 之后再按菜单节点校验目标工作区是否在授权范围内。
+ *
  * 进度条只在真正发生导航时启动：证据锚点被 history 层过滤掉，
  * 不会走到这里，所以不会出现"页面没动但进度条一直跑"的情况。
  */
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   NProgress.start()
   const session = useSessionStore()
   if (to.name === 'login') {
     if (session.authorization) {
+      const permission = usePermissionStore()
+      if (!permission.loaded) await permission.load(session.authorization)
       NProgress.done()
-      return { name: 'incidents' }
+      return { name: permission.navigation[0]?.kind ?? 'incidents' }
     }
     return true
   }
-  if (session.authorization) return true
-  const redirect = to.fullPath === '/' ? undefined : to.fullPath
-  NProgress.done()
-  return { name: 'login', query: redirect ? { redirect } : {} }
+  if (!session.authorization) {
+    const redirect = to.fullPath === '/' ? undefined : to.fullPath
+    NProgress.done()
+    return { name: 'login', query: redirect ? { redirect } : {} }
+  }
+  const permission = usePermissionStore()
+  if (!permission.loaded) await permission.load(session.authorization)
+  if (permitted(String(to.name ?? ''), permission)) return true
+  // 无权访问时退到该账号菜单里的第一个工作区；菜单为空则停在登录页。
+  const landing = permission.navigation[0]?.kind
+  if (!landing || landing === workspaceCode(String(to.name ?? ''))) {
+    NProgress.done()
+    return { name: 'login' }
+  }
+  return { name: landing }
 })
+
+/** 菜单节点决定页面可见性；权限接口失败时不做拦截，避免整站不可用。 */
+function permitted(
+  name: string,
+  permission: ReturnType<typeof usePermissionStore>,
+): boolean {
+  if (permission.failed) return true
+  const code = workspaceCode(name)
+  if (!code) return true
+  return permission.navigation.some((entry) => entry.kind === code)
+}
+
+/** 把路由名映射回菜单编码，未列入的路由不做菜单校验。 */
+function workspaceCode(name: string): WorkspaceRoute['kind'] | undefined {
+  if (name.startsWith('incident')) return 'incidents'
+  if (name.startsWith('knowledge')) return 'knowledge'
+  if (name.startsWith('management')) return 'management'
+  const known: WorkspaceRoute['kind'][] = [
+    'incidents',
+    'dashboard',
+    'operations',
+    'reliability',
+    'work-orders',
+  ]
+  return known.find((kind) => kind === name)
+}
 
 router.afterEach(() => NProgress.done())
 router.onError(() => NProgress.done())
