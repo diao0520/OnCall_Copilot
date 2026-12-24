@@ -1,16 +1,28 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import type { AsyncComponentLoader, Component } from 'vue'
 import { ApiError, createApi, errorMessage } from '@/api/client'
 import { actionLabels, formatTime, nextActions, statusLabels } from '@/utils/presentation'
-import type { Alert, Incident, TimelineEntry } from '@/types'
+import { NO_ACK_SLA, ackSlaState, ackSlaTagType } from '@/utils/incident-sla'
+import type { AlertPage, Incident, TimelinePage } from '@/types'
 import type { IncidentPanel } from '@/router'
-import DiagnosisPanel from '@/components/diagnosis/DiagnosisPanel.vue'
-import TicketPanel from '@/components/ticket/TicketPanel.vue'
-import PostmortemPanel from '@/components/postmortem/PostmortemPanel.vue'
-import IncidentTracePanel from '@/components/incident/IncidentTracePanel.vue'
-import IncidentBusinessPanel from '@/components/incident/IncidentBusinessPanel.vue'
-import IncidentRelationsPanel from '@/components/incident/IncidentRelationsPanel.vue'
-import IncidentSilencesPanel from '@/components/incident/IncidentSilencesPanel.vue'
+
+function lazyPanel<T extends Component>(loader: AsyncComponentLoader<T>): T {
+  return defineAsyncComponent({
+    loader,
+    loadingComponent: () => h('p', { role: 'status', class: 'state-block' }, '正在加载面板…'),
+    errorComponent: () => h('p', { role: 'alert', class: 'state-block' }, '面板加载失败，请刷新页面后重试。'),
+  })
+}
+
+const DiagnosisPanel = lazyPanel(() => import('@/components/diagnosis/DiagnosisPanel.vue'))
+const TicketPanel = lazyPanel(() => import('@/components/ticket/TicketPanel.vue'))
+const PostmortemPanel = lazyPanel(() => import('@/components/postmortem/PostmortemPanel.vue'))
+const IncidentTracePanel = lazyPanel(() => import('@/components/incident/IncidentTracePanel.vue'))
+const IncidentBusinessPanel = lazyPanel(() => import('@/components/incident/IncidentBusinessPanel.vue'))
+const IncidentRelationsPanel = lazyPanel(() => import('@/components/incident/IncidentRelationsPanel.vue'))
+const IncidentSilencesPanel = lazyPanel(() => import('@/components/incident/IncidentSilencesPanel.vue'))
+
 const props = defineProps<{
   incidentId: string
   authorization: string
@@ -26,21 +38,99 @@ const emit = defineEmits<{
 }>()
 const dialog = ref<HTMLDialogElement>()
 const incident = ref<Incident>()
-const timeline = ref<TimelineEntry[]>([])
-const alerts = ref<Alert[]>([])
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
 const reason = ref('')
 const tab = computed(() => props.panel)
+const panels = [
+  { id: 'timeline', label: '活动时间线' },
+  { id: 'alerts', label: '关联告警' },
+  { id: 'diagnosis', label: 'AI 诊断' },
+  { id: 'evidence', label: '证据详情' },
+  { id: 'tickets', label: '审批与工单' },
+  { id: 'postmortems', label: '复盘与知识' },
+  { id: 'relations', label: '关联事件' },
+  { id: 'silences', label: '维护静默' },
+  { id: 'business', label: '负责人 / 升级 / 备注' },
+  { id: 'trace', label: '业务追踪' },
+] as const satisfies readonly { id: IncidentPanel; label: string }[]
 const relationsPanel = ref<InstanceType<typeof IncidentRelationsPanel>>()
 const relationsOpened = ref(false)
 const silencesPanel = ref<InstanceType<typeof IncidentSilencesPanel>>()
 const success = ref('')
 const action = computed(() => (incident.value ? nextActions[incident.value.status] : undefined))
+const now = ref(Date.now())
+let clock: number | undefined
+const ackSla = computed(() =>
+  incident.value ? ackSlaState(incident.value, now.value) : NO_ACK_SLA,
+)
+const ackSlaNote = computed(() => {
+  const value = incident.value
+  if (!value) return '—'
+  if (value.status !== 'OPEN' || value.acknowledgedAt) return '已确认，不再计时'
+  return '未设置 ACK 截止'
+})
 const controller = new AbortController()
 const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
 const api = createApi(props.authorization)
+const base = '/incidents/' + encodeURIComponent(props.incidentId)
+
+function createHistory<T>(resource: 'timeline' | 'alerts') {
+  const data = shallowRef<T>()
+  const loading = ref(false)
+  const error = ref('')
+  let request: AbortController | undefined
+  let requestedPage = 1
+
+  function reset(): void {
+    request?.abort()
+    request = undefined
+    data.value = undefined
+    loading.value = false
+    error.value = ''
+    requestedPage = 1
+  }
+
+  async function load(page = 1): Promise<void> {
+    if (loading.value) return
+    const current = new AbortController()
+    request = current
+    requestedPage = page
+    loading.value = true
+    error.value = ''
+    try {
+      const result = await api.request<T>(`${base}/${resource}?page=${page}&size=20`, {
+        signal: current.signal,
+      })
+      if (!current.signal.aborted) data.value = result
+    } catch (cause: unknown) {
+      if (current.signal.aborted) return
+      if (cause instanceof ApiError && cause.status === 401) emit('expired')
+      else error.value = errorMessage(cause)
+    } finally {
+      if (request === current) {
+        request = undefined
+        loading.value = false
+      }
+    }
+  }
+
+  return { data, loading, error, load, reset, retry: () => load(requestedPage) }
+}
+
+const timelineHistory = createHistory<TimelinePage>('timeline')
+const alertHistory = createHistory<AlertPage>('alerts')
+const { data: timeline, loading: timelineLoading, error: timelineError, load: loadTimeline } = timelineHistory
+const { data: alerts, loading: alertsLoading, error: alertsError, load: loadAlerts } = alertHistory
+
+function loadActiveHistory(): void {
+  if (tab.value === 'timeline' && !timeline.value) void loadTimeline()
+  if (tab.value === 'alerts' && !alerts.value) void loadAlerts()
+}
+
+watch(tab, loadActiveHistory)
+
 const severityTone = computed(() => {
   switch (incident.value?.severity) {
     case 'SEV1':
@@ -75,16 +165,11 @@ function reportError(cause: unknown): void {
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
+  timelineHistory.reset()
+  alertHistory.reset()
+  loadActiveHistory()
   try {
-    const base = '/incidents/' + encodeURIComponent(props.incidentId)
-    const results = await Promise.all([
-      api.request<Incident>(base, { signal: controller.signal }),
-      api.request<TimelineEntry[]>(base + '/timeline', { signal: controller.signal }),
-      api.request<Alert[]>(base + '/alerts', { signal: controller.signal }),
-    ])
-    incident.value = results[0]
-    timeline.value = results[1]
-    alerts.value = results[2]
+    incident.value = await api.request<Incident>(base, { signal: controller.signal })
   } catch (cause: unknown) {
     reportError(cause)
   } finally {
@@ -99,7 +184,7 @@ async function transition(): Promise<void> {
   try {
     const label = actionLabels[action.value]
     await api.request<Incident>(
-      '/incidents/' + encodeURIComponent(props.incidentId) + '/transitions',
+      base + '/transitions',
       {
         method: 'POST',
         headers: { 'Idempotency-Key': crypto.randomUUID() },
@@ -133,19 +218,25 @@ function refresh(): void {
   void relationsPanel.value?.refresh()
   void silencesPanel.value?.refresh()
 }
-function openRelations(): void {
-  relationsOpened.value = true
-  emit('selectPanel', 'relations')
+function selectTab(panel: IncidentPanel): void {
+  if (panel === 'relations') relationsOpened.value = true
+  emit('selectPanel', panel)
 }
 function onBackdrop(event: MouseEvent): void {
   if (event.target === dialog.value) emit('close')
 }
 onMounted(() => {
   dialog.value?.showModal()
+  clock = window.setInterval(() => {
+    now.value = Date.now()
+  }, 1000)
   void load()
 })
 onUnmounted(() => {
+  if (clock !== undefined) window.clearInterval(clock)
   controller.abort()
+  timelineHistory.reset()
+  alertHistory.reset()
   previousFocus?.focus()
 })
 </script>
@@ -159,14 +250,11 @@ onUnmounted(() => {
     @click="onBackdrop"
   >
     <div class="drawer-shell">
-      <header class="drawer-header">
-        <div>
-          <span class="eyebrow">INCIDENT DETAIL</span>
-          <h2 id="detail-title">事件详情</h2>
-        </div>
-        <el-button class="close-button" aria-label="关闭详情" text @click="emit('close')">
+      <header class="drawer-header incident-drawer-header">
+        <h2 id="detail-title">事件详情</h2>
+        <button type="button" class="close-button" aria-label="关闭详情" @click="emit('close')">
           ×
-        </el-button>
+        </button>
       </header>
       <el-alert
         v-if="error"
@@ -181,7 +269,7 @@ onUnmounted(() => {
         </template>
       </el-alert>
       <el-alert
-v-if="success"
+        v-if="success"
         role="status"
         class="drawer-message"
         type="success"
@@ -194,33 +282,31 @@ v-if="success"
       </div>
       <template v-else-if="incident">
         <section class="detail-overview">
-          <el-space wrap size="small" class="detail-badges">
-            <el-tag :type="severityTone" effect="dark" size="small">{{ incident.severity }}</el-tag>
+          <div class="detail-badges">
+            <el-tag :type="severityTone" effect="plain" size="small">{{ incident.severity }}</el-tag>
             <el-tag :type="statusTone" effect="light" size="small">
               {{ statusLabels[incident.status] || incident.status }}
             </el-tag>
             <el-tag type="info" effect="plain" size="small">{{ incident.environment }}</el-tag>
-          </el-space>
+          </div>
           <h3>{{ incident.title }}</h3>
           <p class="detail-id">{{ incident.incidentId }}</p>
-          <el-descriptions class="detail-grid" :column="2" size="small" border>
-            <el-descriptions-item label="所属服务">{{ incident.service }}</el-descriptions-item>
-            <el-descriptions-item label="责任人">
-              {{ incident.assigneeId || '待分配' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="集群 / 命名空间">
-              {{ incident.cluster }} / {{ incident.namespace || '—' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="关联告警">
-              {{ incident.alertCount }} 条
-            </el-descriptions-item>
-            <el-descriptions-item label="首次发生">
-              {{ formatTime(incident.firstOccurredAt) }}
-            </el-descriptions-item>
-            <el-descriptions-item label="最近观测">
-              {{ formatTime(incident.lastObservedAt) }}
-            </el-descriptions-item>
-          </el-descriptions>
+          <dl class="incident-facts">
+            <div><dt>所属服务</dt><dd>{{ incident.service }}</dd></div>
+            <div><dt>责任人</dt><dd>{{ incident.assigneeId || '待分配' }}</dd></div>
+            <div><dt>集群 / 命名空间</dt><dd>{{ incident.cluster }} / {{ incident.namespace || '—' }}</dd></div>
+            <div><dt>关联告警</dt><dd>{{ incident.alertCount }} 条</dd></div>
+            <div><dt>首次发生</dt><dd>{{ formatTime(incident.firstOccurredAt) }}</dd></div>
+            <div><dt>最近观测</dt><dd>{{ formatTime(incident.lastObservedAt) }}</dd></div>
+            <div>
+              <dt>ACK SLA</dt>
+              <dd>
+                <el-tag v-if="ackSla.phase !== 'none'" :type="ackSlaTagType(ackSla.tone)" effect="light" size="small">{{ ackSla.label }}</el-tag>
+                <span v-else>{{ ackSlaNote }}</span>
+              </dd>
+            </div>
+            <div><dt>ACK 截止</dt><dd>{{ incident.ackDeadline ? formatTime(incident.ackDeadline) : '—' }}</dd></div>
+          </dl>
         </section>
         <el-form v-if="action" class="action-panel" label-position="top" @submit.prevent="transition">
           <h3>下一步 · {{ actionLabels[action] }}</h3>
@@ -254,74 +340,24 @@ v-if="success"
               : '当前状态无可执行的下一步操作。'
           }}
         </div>
-        <section class="detail-history">
-          <div class="detail-tabs">
-            <el-button
-              :class="{ active: tab === 'timeline' }"
-              :aria-pressed="tab === 'timeline'"
-              @click="emit('selectPanel', 'timeline')"
-            >
-              活动时间线 <span>{{ timeline.length }}</span>
-            </el-button>
-            <el-button
-              :class="{ active: tab === 'alerts' }"
-              :aria-pressed="tab === 'alerts'"
-              @click="emit('selectPanel', 'alerts')"
-            >
-              关联告警 <span>{{ alerts.length }}</span>
-            </el-button>
-            <el-button
-              :class="{ active: tab === 'diagnosis' }"
-              :aria-pressed="tab === 'diagnosis'"
-              @click="emit('selectPanel', 'diagnosis')"
-            >
-              AI 诊断
-            </el-button>
-            <el-button
-              :class="{ active: tab === 'evidence' }"
-              :aria-pressed="tab === 'evidence'"
-              @click="emit('selectPanel', 'evidence')"
-            >
-              证据详情
-            </el-button>
-            <el-button
-              :class="{ active: tab === 'tickets' }"
-              :aria-pressed="tab === 'tickets'"
-              @click="emit('selectPanel', 'tickets')"
-            >
-              审批与工单
-            </el-button>
-            <el-button
-              :class="{ active: tab === 'postmortems' }"
-              :aria-pressed="tab === 'postmortems'"
-              @click="emit('selectPanel', 'postmortems')"
-            >
-              复盘与知识
-            </el-button>
-            <el-button
-              :class="{ active: tab === 'relations' }"
-              :aria-pressed="tab === 'relations'"
-              @click="openRelations"
-            >
-              关联事件
-            </el-button>
-            <el-button
-              :class="{ active: tab === 'silences' }"
-              :aria-pressed="tab === 'silences'"
-              @click="emit('selectPanel', 'silences')"
-            >
-              维护静默
-            </el-button>
+        <section class="detail-history" aria-labelledby="incident-panels-title">
+          <div class="detail-history-heading">
+            <h3 id="incident-panels-title">处置记录与工具</h3>
             <el-button text type="primary" :disabled="loading" @click="refresh">刷新</el-button>
           </div>
-          <el-button
-            text
-            type="primary"
-            :aria-pressed="tab === 'business'"
-            @click="emit('selectPanel', 'business')"
-          >
-            负责人 / 升级 / 备注
-          </el-button>
+          <nav class="detail-tabs" aria-label="事件详情面板">
+            <button
+              v-for="entry in panels"
+              :key="entry.id"
+              type="button"
+              :aria-pressed="tab === entry.id"
+              @click="selectTab(entry.id)"
+            >
+              {{ entry.label }}
+              <span v-if="entry.id === 'timeline' && timeline" aria-hidden="true">{{ timeline.total }}</span>
+              <span v-if="entry.id === 'alerts'" aria-hidden="true">{{ alerts?.total ?? incident.alertCount }}</span>
+            </button>
+          </nav>
           <IncidentBusinessPanel
             v-if="tab === 'business'"
             :incident="incident"
@@ -329,14 +365,6 @@ v-if="success"
             @expired="emit('expired')"
             @updated="ticketUpdated"
           />
-          <el-button
-            text
-            type="primary"
-            :aria-pressed="tab === 'trace'"
-            @click="emit('selectPanel', 'trace')"
-          >
-            业务追踪
-          </el-button>
           <IncidentTracePanel
             v-if="tab === 'trace'"
             :incident-id="incidentId"
@@ -344,9 +372,16 @@ v-if="success"
             @unauthorized="emit('expired')"
           />
           <template v-else-if="tab === 'timeline'">
-            <el-timeline v-if="timeline.length" class="timeline">
+            <el-alert v-if="timelineError" type="error" :closable="false" show-icon>
+              <template #title>
+                活动时间线加载失败：{{ timelineError }}
+                <el-button text type="primary" @click="timelineHistory.retry()">重试</el-button>
+              </template>
+            </el-alert>
+            <el-skeleton v-if="timelineLoading && !timeline" :rows="2" animated />
+            <el-timeline v-else-if="timeline?.items.length" class="timeline">
               <el-timeline-item
-                v-for="entry in timeline"
+                v-for="entry in timeline.items"
                 :key="entry.id"
                 :timestamp="formatTime(entry.occurredAt)"
                 placement="top"
@@ -358,11 +393,28 @@ v-if="success"
                 <small>{{ entry.actorId || '系统' }}</small>
               </el-timeline-item>
             </el-timeline>
-            <el-empty v-else description="暂无活动记录" :image-size="64" />
+            <el-empty v-else-if="timeline && !timelineError" description="暂无活动记录" :image-size="64" />
+            <el-pagination
+              v-if="timeline && timeline.total > timeline.size"
+              class="detail-pager"
+              layout="prev, pager, next"
+              :current-page="timeline.page"
+              :page-size="timeline.size"
+              :total="timeline.total"
+              :disabled="timelineLoading"
+              @current-change="loadTimeline"
+            />
           </template>
           <template v-else-if="tab === 'alerts'">
-            <el-space v-if="alerts.length" direction="vertical" fill class="alert-list">
-              <el-card v-for="alert in alerts" :key="alert.eventId" shadow="never">
+            <el-alert v-if="alertsError" type="error" :closable="false" show-icon>
+              <template #title>
+                关联告警加载失败：{{ alertsError }}
+                <el-button text type="primary" @click="alertHistory.retry()">重试</el-button>
+              </template>
+            </el-alert>
+            <el-skeleton v-if="alertsLoading && !alerts" :rows="2" animated />
+            <el-space v-else-if="alerts?.items.length" direction="vertical" fill class="alert-list">
+              <el-card v-for="alert in alerts.items" :key="alert.eventId" shadow="never">
                 <div class="alert-head">
                   <strong>{{ alert.sourceEventId }}</strong>
                   <el-tag type="info" size="small" effect="plain">{{ alert.status }}</el-tag>
@@ -371,7 +423,17 @@ v-if="success"
                 <small>{{ formatTime(alert.occurredAt) }}</small>
               </el-card>
             </el-space>
-            <el-empty v-else description="暂无关联告警" :image-size="64" />
+            <el-empty v-else-if="alerts && !alertsError" description="暂无关联告警" :image-size="64" />
+            <el-pagination
+              v-if="alerts && alerts.total > alerts.size"
+              class="detail-pager"
+              layout="prev, pager, next"
+              :current-page="alerts.page"
+              :page-size="alerts.size"
+              :total="alerts.total"
+              :disabled="alertsLoading"
+              @current-change="loadAlerts"
+            />
           </template>
           <TicketPanel
             v-if="tab === 'tickets'"
@@ -427,9 +489,6 @@ v-if="success"
 .detail-badges {
   margin-bottom: 8px;
 }
-.detail-grid {
-  margin: 12px 0 16px;
-}
 .action-panel {
   display: grid;
   gap: 4px;
@@ -454,5 +513,9 @@ v-if="success"
   display: flex;
   align-items: baseline;
   gap: 8px;
+}
+.detail-pager {
+  margin-top: 12px;
+  justify-content: flex-start;
 }
 </style>

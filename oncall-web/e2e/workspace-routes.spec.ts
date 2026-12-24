@@ -30,6 +30,8 @@ test('深链接经登录打开事件页，后退与前进恢复标签', async ({
       expect(url.searchParams.get('service')).toBe('payments')
       data = { items: [incident], total: 1, page: 1, size: 20 }
     } else if (url.pathname.endsWith('/' + incident.incidentId)) data = incident
+    else if (url.pathname.endsWith('/timeline') || url.pathname.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else data = []
     return route.fulfill({ json: { data } })
   })

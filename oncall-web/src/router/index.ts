@@ -202,6 +202,12 @@ export function parseRoute(input: string): WorkspaceRoute {
           status: (query.get('status') ?? '').slice(0, 24),
           environment: (query.get('environment') ?? '').slice(0, 20),
           service: (query.get('service') ?? '').slice(0, 120),
+          severity: (query.get('severity') ?? '').slice(0, 8),
+          assigneeId: (query.get('assigneeId') ?? '').slice(0, 100),
+          unassigned: query.get('unassigned') === 'true',
+          source: (query.get('source') ?? '').slice(0, 40),
+          from: (query.get('from') ?? '').slice(0, 40),
+          to: (query.get('to') ?? '').slice(0, 40),
         },
       }
     }

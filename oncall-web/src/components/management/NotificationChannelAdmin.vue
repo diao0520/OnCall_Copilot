@@ -163,7 +163,7 @@ onUnmounted(() => lifetime.abort())
   padding: 8px 0;
 }
 .channel-hint {
-  color: #63748a;
+  color: var(--ui-muted);
   font-size: 12px;
   margin: 0;
 }

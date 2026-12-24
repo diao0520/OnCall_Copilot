@@ -67,6 +67,12 @@ export const useIncidentStore = defineStore('incidents', () => {
           status: filters.value.status,
           environment: filters.value.environment,
           service: filters.value.service,
+          severity: filters.value.severity,
+          assigneeId: filters.value.assigneeId,
+          unassigned: filters.value.unassigned,
+          source: filters.value.source,
+          from: filters.value.from,
+          to: filters.value.to,
         }
       : { ...applied.value, page: nextPage }
     try {

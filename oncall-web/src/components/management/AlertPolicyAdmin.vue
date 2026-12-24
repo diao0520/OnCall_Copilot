@@ -491,7 +491,7 @@ v-if="notice"
   list-style: none;
 }
 .policy-list li {
-  border: 1px solid #dce5ef;
+  border: 1px solid var(--ui-line);
   border-radius: 6px;
   padding: 12px;
 }

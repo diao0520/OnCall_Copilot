@@ -669,7 +669,7 @@ h4 {
 }
 .muted {
   font-size: 12px;
-  color: #63748a;
+  color: var(--ui-muted);
   line-height: 1.8;
 }
 .state-block {
@@ -683,9 +683,9 @@ h4 {
 .record-button {
   text-align: left;
   padding: 12px;
-  border: 1px solid #dce5f0;
+  border: 1px solid var(--ui-border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--ui-surface);
   display: grid;
   gap: 7px;
   max-width: 100%;
@@ -697,7 +697,7 @@ h4 {
 }
 .record-meta {
   font-size: 12px;
-  color: #63748a;
+  color: var(--ui-muted);
   font-weight: 400;
 }
 .content-form,
@@ -706,8 +706,8 @@ h4 {
   gap: 14px;
   margin: 6px 0;
   padding: 16px;
-  background: #f6f9fd;
-  border: 1px solid #dce5f0;
+  background: var(--ui-fill);
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
 }
 .action-register-list {
@@ -718,7 +718,7 @@ h4 {
 }
 .revision-summary {
   padding: 14px;
-  border-top: 1px solid #e0e7ef;
+  border-top: 1px solid var(--ui-line);
 }
 .source-ids {
   font-size: 12px;
@@ -733,7 +733,7 @@ h4 {
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  background: #f4f7fa;
+  background: var(--ui-fill);
   padding: 12px;
 }
 .history {

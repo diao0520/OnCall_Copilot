@@ -1,4 +1,4 @@
-import { mockSession } from './auth'
+import { defaultProfile, mockSession } from './auth'
 import { test, expect, type Page } from '@playwright/test'
 import { pickOption, toggleCheckbox, comboboxInput } from './ui'
 const incident = {
@@ -73,6 +73,8 @@ async function setup(page: Page, admin = true) {
       }
     else if (path === '/incidents') data = { items: [incident], total: 1, page: 1, size: 20 }
     else if (path === '/incidents/p0-inc') data = incident
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/owner'))
       data = { ownerId: 'operator', ownerTeam: '支付团队', severitySource: 'RULE' }
     else if (path.endsWith('/notes'))
@@ -88,6 +90,15 @@ async function setup(page: Page, admin = true) {
     return route.fulfill({ json: { code: 'OK', data } })
   })
   await mockSession(page)
+  // 普通用户用例的导航视图也要与身份一致：`/auth/profile` 返回 ADMIN 时，
+  // 事件页会据 `permission.isAdmin` 去读 `/admin/sources` 填充来源筛选。
+  if (!admin) {
+    await page.route('**/api/v1/auth/profile', (route) =>
+      route.fulfill({
+        json: { data: { ...defaultProfile, username: 'operator', roles: ['ONCALL'] } },
+      }),
+    )
+  }
   await page.goto('/')
   await page.locator('input[name=username]').fill(admin ? 'admin' : 'operator')
   await page.locator('input[name=password]').fill('test-password-123')

@@ -37,6 +37,12 @@ test('按权限查看、分页选择、关联、切换详情并解除关联', as
   let createKey = ''
   let pickerRequests = 0
   const timelines: Record<string, TimelineEntry[]> = { source: [], target: [] }
+  const pageOf = (items: TimelineEntry[], page: number, size = 20) => ({
+    items: items.slice((page - 1) * size, page * size),
+    total: items.length,
+    page,
+    size,
+  })
 
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
@@ -60,8 +66,10 @@ test('按权限查看、分页选择、关联、切换详情并解除关联', as
         page: pageNumber,
         size: 20,
       }
-    } else if (operation === 'alerts') data = []
-    else if (operation === 'timeline') data = timelines[incidentId]
+    } else if (url.pathname === '/api/v1/admin/sources') data = []
+    else if (operation === 'alerts') data = { items: [], total: 0, page: pageNumber, size: 20 }
+    else if (operation === 'timeline')
+      data = pageOf(timelines[incidentId], Number(url.searchParams.get('page') ?? 1))
     else if (operation === 'relations' && request.method() === 'GET') {
       expect(url.searchParams.toString()).toBe('page=1&size=20&history=false')
       const visible = linked || !canWrite

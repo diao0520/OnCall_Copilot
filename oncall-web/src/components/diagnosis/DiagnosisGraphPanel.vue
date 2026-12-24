@@ -174,7 +174,7 @@ onUnmounted(() => {
 .diagnosis-graph {
   margin-top: 20px;
   padding-top: 18px;
-  border-top: 1px solid #e4eaf0;
+  border-top: 1px solid var(--ui-line);
   overflow-wrap: anywhere;
 }
 header,
@@ -190,7 +190,7 @@ h4 {
   font-size: 14px;
 }
 .graph-muted {
-  color: #63748a;
+  color: var(--ui-muted);
   font-size: 12px;
   line-height: 1.8;
   margin: 7px 0;

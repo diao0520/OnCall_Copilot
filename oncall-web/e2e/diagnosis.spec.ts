@@ -117,7 +117,8 @@ test('手动触发与SSE恢复进度，刷新保留历史并保存反馈', async
       data = current
     } else if (path.endsWith('/diagnoses')) data = created ? [current] : []
     else if (path.endsWith('/diagnoses/session-1')) data = current
-    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/' + incident.incidentId)) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })
@@ -208,12 +209,9 @@ test('诊断草稿提交工单责任人并从待审批状态直达对应工单�
             },
           ]
         : []
-    } else if (
-      path.endsWith('/work-orders') ||
-      path.endsWith('/timeline') ||
-      path.endsWith('/alerts')
-    )
-      data = []
+    } else if (path.endsWith('/work-orders')) data = []
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/steps')) data = null
     else if (path.endsWith('/' + incident.incidentId)) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
@@ -248,7 +246,8 @@ test('网络失败重试保留幂等键，报告标记只按纯文本呈现', as
     } else if (path.endsWith('/diagnoses')) data = []
     else if (path.endsWith('/diagnoses/session-1'))
       data = { ...session('COMPLETED'), report: safeReport }
-    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/' + incident.incidentId)) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })
@@ -307,7 +306,8 @@ test('版本冲突刷新上下文，失败重试创建新任务且可取消', as
     else if (path.endsWith('/diagnoses')) data = created ? [current, old] : [old]
     else if (path.endsWith('/diagnoses/session-1')) data = old
     else if (path.endsWith('/diagnoses/session-2')) data = current
-    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/' + incident.incidentId)) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })
@@ -371,7 +371,8 @@ test('FR-025 仅链接当前报告的工具证据和知识引文', async ({ page
     if (path.endsWith('/diagnosis-preview')) data = snapshot
     else if (path.endsWith('/diagnoses')) data = [current]
     else if (path.endsWith('/diagnoses/session-1')) data = current
-    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/' + incident.incidentId)) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })
@@ -420,7 +421,8 @@ test('知识撤回隐藏报告，移动端诊断不产生横向溢出', async ({
     if (path.endsWith('/diagnosis-preview')) data = snapshot
     else if (path.endsWith('/diagnoses')) data = [revoked]
     else if (path.endsWith('/diagnoses/session-1')) data = revoked
-    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/' + incident.incidentId)) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })
@@ -458,7 +460,8 @@ for (const deniedStatus of [403, 404, 401]) {
       if (path.endsWith('/diagnosis-preview')) data = snapshot
       else if (path.endsWith('/diagnoses')) data = [current]
       else if (path.endsWith('/diagnoses/session-1')) data = current
-      else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+      else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+        data = { items: [], total: 0, page: 1, size: 20 }
       else if (path.endsWith('/' + incident.incidentId)) data = incident
       else data = { items: [incident], total: 1, page: 1, size: 20 }
       await route.fulfill({ json: { code: 'OK', data } })
@@ -508,7 +511,8 @@ test('选择历史先隐藏缓存，慢响应不能覆盖后来选定的报告',
         release = resolve
       })
       data = older
-    } else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    } else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/' + incident.incidentId)) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })
@@ -585,7 +589,8 @@ test('FR-036 人工更正候选根因后保留原结论与修正历史', async (
       data = current
     } else if (path.endsWith('/diagnoses')) data = [current]
     else if (path.endsWith('/diagnoses/session-1')) data = current
-    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/' + incident.incidentId)) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })

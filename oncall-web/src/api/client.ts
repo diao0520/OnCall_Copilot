@@ -12,10 +12,20 @@ export class ApiError extends Error {
 }
 export function buildIncidentQuery(filters: IncidentFilters): string {
   const query = new URLSearchParams({ page: String(filters.page), size: String(filters.size) })
-  for (const key of ['status', 'environment', 'service'] as const) {
+  for (const key of [
+    'status',
+    'environment',
+    'service',
+    'severity',
+    'assigneeId',
+    'source',
+    'from',
+    'to',
+  ] as const) {
     const value = filters[key].trim()
     if (value) query.set(key, value)
   }
+  if (filters.unassigned) query.set('unassigned', 'true')
   return query.toString()
 }
 interface ApiClient {

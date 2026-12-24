@@ -20,10 +20,12 @@ test('运营看板提交筛选并显示样本分母，事件追踪按页查看�
     lastObservedAt: eventTime,
   }
   let filters = new URLSearchParams()
+  let statsRequests = 0
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url())
     let data: unknown
     if (url.pathname.endsWith('/operations/incidents')) {
+      statsRequests++
       filters = url.searchParams
       data = {
         groups: [
@@ -55,12 +57,14 @@ test('运营看板提交筛选并显示样本分母，事件追踪按页查看�
           },
         ],
       }
-    } else if (url.pathname.endsWith('/timeline') || url.pathname.endsWith('/alerts')) data = []
+    } else if (url.pathname.endsWith('/timeline') || url.pathname.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (url.pathname.endsWith('/ops-incident')) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })
   })
   await mockSession(page)
+  await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).fill('operator')
   await page.getByLabel('密码', { exact: true }).fill('pass')
@@ -68,6 +72,16 @@ test('运营看板提交筛选并显示样本分母，事件追踪按页查看�
   await page.getByRole('link', { name: '运营看板', exact: true }).first().click()
   await expect(page.getByRole('heading', { name: '运营看板' })).toBeVisible()
   await expect(page.getByRole('cell', { name: '60 秒（1）', exact: true })).toBeVisible()
+  const chart = page.locator('.ops-chart__canvas canvas')
+  await expect(chart).toBeVisible()
+  const countBeforeThemeChange = statsRequests
+  const themeButton = page.getByRole('button', { name: '夜间模式', exact: true })
+  await themeButton.click()
+  await expect(themeButton).toHaveAttribute('aria-pressed', 'true')
+  await expect(chart).toBeVisible()
+  await expect(page.getByRole('cell', { name: '60 秒（1）', exact: true })).toBeVisible()
+  expect(statsRequests).toBe(countBeforeThemeChange)
+  await themeButton.click()
   await page.getByLabel('服务名').fill('order-service')
   await pickOption(page, '环境', 'dev')
   await page.getByRole('button', { name: '查询', exact: true }).click()

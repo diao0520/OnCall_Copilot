@@ -40,7 +40,25 @@ export const emptyIncidentFilters: IncidentFilters = {
   status: '',
   environment: '',
   service: '',
+  severity: '',
+  assigneeId: '',
+  unassigned: false,
+  source: '',
+  from: '',
+  to: '',
 }
+
+/** 九项筛选里需要写进地址栏的字符串键。 */
+export const incidentFilterKeys = [
+  'status',
+  'environment',
+  'service',
+  'severity',
+  'assigneeId',
+  'source',
+  'from',
+  'to',
+] as const
 
 /**
  * 生成 hash 形式的地址，供 `<a href>` 与 `router.push` 共用。
@@ -50,9 +68,10 @@ export function routePath(route: WorkspaceRoute): string {
   const root = '#/' + route.kind
   if (route.kind === 'incidents') {
     const query = new URLSearchParams()
-    for (const key of ['status', 'environment', 'service'] as const) {
+    for (const key of incidentFilterKeys) {
       if (route.filters[key]) query.set(key, route.filters[key])
     }
+    if (route.filters.unassigned) query.set('unassigned', 'true')
     if (route.filters.page > 1) query.set('page', String(route.filters.page))
     if (route.id && route.panel === 'tickets' && route.workOrderId)
       query.set('workOrder', route.workOrderId)

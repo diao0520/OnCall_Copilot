@@ -713,8 +713,8 @@ onUnmounted(() => {
 </template>
 <style scoped>
 .identity {
-  background: white;
-  border: 1px solid #dce5ef;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
   padding: 16px;
   border-radius: 10px;
   margin-bottom: 20px;
@@ -731,8 +731,8 @@ onUnmounted(() => {
   margin-bottom: 16px;
 }
 .management-tabs .active {
-  background: #e9efff;
-  color: #315cc9;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand);
 }
 .management-grid {
   display: grid;
@@ -741,9 +741,9 @@ onUnmounted(() => {
 }
 .management-list,
 .management-form {
-  background: white;
+  background: var(--ui-surface);
   padding: 20px;
-  border: 1px solid #dce5ef;
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
 }
 .management h2 {
@@ -766,9 +766,9 @@ onUnmounted(() => {
   gap: 6px;
   width: 100%;
   text-align: left;
-  border: 1px solid #dce5ef;
+  border: 1px solid var(--ui-border);
   border-radius: 6px;
-  background: #f7f9fc;
+  background: var(--ui-fill);
   padding: 12px;
   height: auto;
   white-space: normal;
@@ -786,7 +786,7 @@ onUnmounted(() => {
 .record-meta,
 .muted {
   font-size: 12px;
-  color: #63748a;
+  color: var(--ui-muted);
   overflow-wrap: anywhere;
   font-weight: 400;
 }
@@ -802,7 +802,7 @@ onUnmounted(() => {
 .condition {
   display: grid;
   gap: 8px;
-  border-bottom: 1px solid #dce5ef;
+  border-bottom: 1px solid var(--ui-line);
   padding: 10px 0;
 }
 @media (max-width: 900px) {

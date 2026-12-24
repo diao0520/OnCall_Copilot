@@ -316,7 +316,7 @@ onUnmounted(() => lifetime.abort())
   margin: 0 0 4px;
 }
 .section-heading code {
-  background: #f7f9fc;
+  background: var(--ui-fill);
   border-radius: 4px;
   padding: 1px 4px;
 }
@@ -327,9 +327,9 @@ onUnmounted(() => lifetime.abort())
 }
 .management-list,
 .management-form {
-  background: #fff;
+  background: var(--ui-surface);
   padding: 20px;
-  border: 1px solid #dce5ef;
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
 }
 .management-list header {
@@ -353,16 +353,16 @@ onUnmounted(() => lifetime.abort())
   gap: 6px;
   width: 100%;
   text-align: left;
-  border: 1px solid #cdd9e6;
+  border: 1px solid var(--ui-border);
   border-radius: 6px;
-  background: #f7f9fc;
+  background: var(--ui-fill);
   padding: 12px;
   height: auto;
   white-space: normal;
 }
 .record.active {
-  border-color: #315cc9;
-  background: #e9efff;
+  border-color: var(--ui-brand);
+  background: var(--ui-brand-soft);
 }
 .record :deep(> span) {
   display: grid;
@@ -379,7 +379,7 @@ onUnmounted(() => lifetime.abort())
 .record-meta,
 .muted {
   font-size: 12px;
-  color: #63748a;
+  color: var(--ui-muted);
   overflow-wrap: anywhere;
   font-weight: 400;
 }

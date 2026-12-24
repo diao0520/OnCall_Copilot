@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Bell, DataBoard, Expand, Fold, Message, Reading, Setting, Tickets, TrendCharts } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
 import { useWindowSize } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
@@ -9,6 +10,8 @@ import { useAuthStore } from '@/stores/auth'
 import { usePermissionStore } from '@/stores/permission'
 import { useSessionStore } from '@/stores/session'
 import { useIncidentStore } from '@/stores/incidents'
+import AppBrand from '@/components/AppBrand.vue'
+import ThemeToggle from '@/components/ThemeToggle.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -16,12 +19,21 @@ const router = useRouter()
 const session = useSessionStore()
 const { authorization, username } = storeToRefs(session)
 const incidentStore = useIncidentStore()
-const { applied, total } = storeToRefs(incidentStore)
+const { applied } = storeToRefs(incidentStore)
 const auth = useAuthStore()
 
 /** 侧边栏由 RBAC 菜单驱动：登录后取回的 MENU 节点就是导航本身。 */
 const permission = usePermissionStore()
 const { navigation } = storeToRefs(permission)
+const workspaceIcons = {
+  incidents: Bell,
+  dashboard: DataBoard,
+  knowledge: Reading,
+  management: Setting,
+  operations: TrendCharts,
+  'work-orders': Tickets,
+  reliability: Message,
+} satisfies Record<WorkspaceRoute['kind'], unknown>
 
 /** 当前激活的一级工作区，用于高亮导航与面包屑。 */
 const workspaceTab = computed<WorkspaceRoute['kind']>(() => {
@@ -136,54 +148,48 @@ watch(
 <template>
   <div class="app-wrapper" :class="{ 'is-collapsed': collapsed || compact }">
     <aside class="sidebar" :class="{ 'is-collapsed': collapsed || compact }">
-      <div class="brand">
-        <span class="brand-mark">O<span></span></span><strong>OnCall<span>Copilot</span></strong>
-      </div>
-      <div class="workspace-switch">
-        <span class="workspace-avatar">OC</span>
-        <div>运维工作空间<small>OnCall Copilot</small></div>
-      </div>
-      <span class="nav-label">工作台</span>
-      <a
-        v-for="entry in navigation"
-        :key="entry.kind"
-        :href="'#/' + entry.kind"
-        :aria-label="entry.label"
-        :title="entry.label"
-        class="nav-item"
-        :class="{ active: workspaceTab === entry.kind }"
-        :aria-current="workspaceTab === entry.kind ? 'page' : undefined"
-        @click.prevent="openWorkspace(entry.kind)"
-        ><span class="nav-icon" aria-hidden="true">{{ entry.icon }}</span
-        >{{ entry.label }}
-        <span v-if="entry.kind === 'incidents'" class="nav-count">{{ total }}</span></a
-      >
-      <div class="sidebar-bottom">
-        <span class="phase-dot"></span>
-        <div>第一阶段<small>告警接入 · 事件管理</small></div>
-      </div>
+      <AppBrand />
+      <nav id="workspace-sidebar-nav" class="sidebar-nav" aria-label="工作台导航">
+        <a
+          v-for="entry in navigation"
+          :key="entry.kind"
+          :href="'#/' + entry.kind"
+          :aria-label="entry.label"
+          :title="entry.label"
+          class="nav-item"
+          :class="{ active: workspaceTab === entry.kind }"
+          :aria-current="workspaceTab === entry.kind ? 'page' : undefined"
+          @click.prevent="openWorkspace(entry.kind)"
+        >
+          <component :is="workspaceIcons[entry.kind]" class="nav-icon" aria-hidden="true" />
+          <span class="nav-link-label">{{ entry.label }}</span>
+        </a>
+      </nav>
     </aside>
     <div class="main-container">
       <header class="topbar">
         <div class="topbar-left">
           <button
+            v-if="!compact"
             type="button"
-            class="hamburger"
+            class="icon-button"
             :aria-label="collapsed ? '展开侧边栏' : '收起侧边栏'"
-            :aria-expanded="!(collapsed || compact)"
+            :aria-expanded="!collapsed"
+            aria-controls="workspace-sidebar-nav"
             @click="collapsed = !collapsed"
           >
-            <span aria-hidden="true">☰</span>
+            <Expand v-if="collapsed" aria-hidden="true" />
+            <Fold v-else aria-hidden="true" />
           </button>
           <span class="breadcrumb">
-            <span>工作台</span><i>/</i>
+            <span>工作台</span><i aria-hidden="true">/</i>
             <strong>{{ navigationLabel(workspaceTab) }}</strong>
           </span>
         </div>
         <div class="user-menu">
-          <span class="user-avatar">{{ username.slice(0, 1).toUpperCase() }}</span
-          ><span>{{ username }}</span
-          ><el-button text @click="signOut">退出</el-button>
+          <ThemeToggle />
+          <span class="user-name" :title="username">{{ username }}</span>
+          <el-button text @click="signOut">退出</el-button>
         </div>
       </header>
       <nav class="tags-view" aria-label="已打开的工作区">
@@ -192,10 +198,15 @@ watch(
           :key="tab.kind"
           class="tags-view__item"
           :class="{ 'is-active': workspaceTab === tab.kind }"
-          :aria-current="workspaceTab === tab.kind ? 'page' : undefined"
-          @click="openWorkspace(tab.kind)"
         >
-          <span class="tags-view__dot" aria-hidden="true"></span>{{ tab.label }}
+          <button
+            class="tags-view__link"
+            type="button"
+            :aria-current="workspaceTab === tab.kind ? 'page' : undefined"
+            @click="openWorkspace(tab.kind)"
+          >
+            {{ tab.label }}
+          </button>
           <button
             v-if="tabs.length > 1"
             type="button"
@@ -231,31 +242,6 @@ watch(
           />
         </router-view>
       </div>
-      <footer class="app-footer"><span>OnCall Copilot</span><span>告警 → 事件 → 处置</span></footer>
     </div>
   </div>
 </template>
-
-<style scoped>
-.mobile-workspace-nav {
-  display: none;
-}
-@media (max-width: 760px) {
-  .mobile-workspace-nav {
-    display: flex;
-    gap: 12px;
-    padding: 12px 20px;
-    flex-wrap: wrap;
-    border-bottom: 1px solid #e1e7f1;
-    background: white;
-    align-items: center;
-  }
-  .mobile-workspace-nav a {
-    color: #315cc9;
-    text-decoration: none;
-  }
-  .mobile-workspace-nav .active {
-    font-weight: 700;
-  }
-}
-</style>

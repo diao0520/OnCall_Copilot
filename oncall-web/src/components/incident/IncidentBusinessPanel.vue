@@ -174,6 +174,11 @@ v-if="notice"
       Owner：{{ owner.ownerId || '未配置' }} · 团队：{{ owner.ownerTeam || '未配置' }} ·
       严重程度来源：{{ owner.severitySource }}
     </p>
+    <p v-if="incident.ackDeadline || incident.escalationLevel" class="ack-escalation">
+      ACK 超时升级：{{ incident.escalationLevel ? `已自动升级第 ${incident.escalationLevel} 级` : '未触发' }} ·
+      截止时间：{{ incident.ackDeadline ? formatTime(incident.ackDeadline) : '—' }} ·
+      最近升级：{{ incident.lastEscalatedAt ? formatTime(incident.lastEscalatedAt) : '—' }}
+    </p>
     <el-form
       v-if="canEscalate && incident.status !== 'CLOSED' && severities.length"
       class="panel-form"
@@ -249,8 +254,8 @@ v-if="notice"
   display: grid;
   gap: 4px;
   padding: 16px;
-  border: 1px solid #dce5ef;
-  background: #f7f9fc;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-fill);
   border-radius: 8px;
   margin: 16px 0;
 }
@@ -262,7 +267,7 @@ v-if="notice"
 }
 .business-panel article {
   padding: 14px 0;
-  border-bottom: 1px solid #dce5ef;
+  border-bottom: 1px solid var(--ui-line);
 }
 .business-panel header,
 .business-panel footer {
@@ -281,6 +286,6 @@ v-if="notice"
 }
 small,
 .muted {
-  color: #63748a;
+  color: var(--ui-muted);
 }
 </style>

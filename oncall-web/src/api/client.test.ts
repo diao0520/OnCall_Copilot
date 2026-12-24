@@ -11,6 +11,12 @@ describe('incident API boundary', () => {
         status: '',
         environment: 'prod',
         service: 'order & payment',
+        severity: '',
+        assigneeId: '',
+        unassigned: false,
+        source: '',
+        from: '',
+        to: '',
       }),
     ).toBe('page=2&size=20&environment=prod&service=order+%26+payment')
   })

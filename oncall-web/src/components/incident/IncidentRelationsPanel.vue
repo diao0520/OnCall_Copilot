@@ -95,6 +95,12 @@ async function loadCandidates(page = 1): Promise<void> {
     environment: props.incident.environment,
     service: '',
     status: '',
+    severity: '',
+    assigneeId: '',
+    unassigned: false,
+    source: '',
+    from: '',
+    to: '',
   })
   try {
     candidates.value = await api.request<IncidentPage>('/incidents?' + query, { signal })
@@ -379,7 +385,7 @@ onUnmounted(() => lifetime.abort())
   margin: 0;
 }
 .relation-list li {
-  border: 1px solid #e8edf4;
+  border: 1px solid var(--ui-line);
   border-radius: 8px;
   padding: 12px;
 }

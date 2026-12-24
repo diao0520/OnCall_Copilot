@@ -112,7 +112,9 @@ async function setup(
           ? session
           : path.endsWith('/incidents/' + incident.incidentId)
             ? incident
-            : ['/tool-calls', '/evidence', '/timeline', '/alerts'].some((suffix) =>
+            : ['/timeline', '/alerts'].some((suffix) => path.endsWith(suffix))
+              ? { items: [], total: 0, page: 1, size: 20 }
+              : ['/tool-calls', '/evidence'].some((suffix) =>
                   path.endsWith(suffix),
                 )
               ? []

@@ -254,9 +254,7 @@ onUnmounted(() => {
   <main class="content knowledge-workspace">
     <section class="page-heading">
       <div>
-        <span class="eyebrow">OPERATIONS KNOWLEDGE</span>
         <h1>知识库</h1>
-        <p>沉淀排查经验，让每条引用都能追溯到文档、版本和原文。</p>
       </div>
       <div class="kb-heading-actions">
         <el-button :disabled="loading" @click="load()">刷新文档</el-button>
@@ -266,7 +264,6 @@ onUnmounted(() => {
     <div class="kb-feature-note">
       <span class="kb-note-icon">▤</span>
       <div>
-        <strong>先整理证据，再提供依据</strong>
         <p>
           {{
             capabilities.vectorEnabled
@@ -279,7 +276,14 @@ onUnmounted(() => {
         capabilities.vectorEnabled ? 'VECTOR AVAILABLE' : 'SPARSE / BM25'
       }}</el-tag>
     </div>
-    <el-alert v-if="success" role="status" type="success" :title="success" :closable="false" show-icon />
+    <el-alert
+      v-if="success"
+      role="status"
+      type="success"
+      :title="success"
+      :closable="false"
+      show-icon
+    />
     <section class="incident-panel kb-library" :aria-busy="loading">
       <div class="panel-heading">
         <div>
@@ -332,7 +336,9 @@ onUnmounted(() => {
           <h3>暂无符合条件的文档</h3>
           <p>
             {{
-              canManage ? '上传第一份操作手册，建立可追溯的排查依据。' : '当前授权范围内还没有文档。'
+              canManage
+                ? '上传第一份操作手册，建立可追溯的排查依据。'
+                : '当前授权范围内还没有文档。'
             }}
           </p>
         </template>
@@ -340,7 +346,12 @@ onUnmounted(() => {
       <el-table v-else-if="documents.length" :data="documents" row-key="docId" stripe>
         <el-table-column label="文档 / 类型" min-width="220">
           <template #default="{ row }">
-            <el-button text type="primary" class="incident-link" @click="emit('selectDocument', row.docId)">
+            <el-button
+              text
+              type="primary"
+              class="incident-link"
+              @click="emit('selectDocument', row.docId)"
+            >
               {{ row.title }}
             </el-button>
             <span class="cell-subline">{{ typeLabel(row.docType) }}</span>
@@ -393,9 +404,7 @@ onUnmounted(() => {
           <h2>知识检索预览</h2>
           <p>仅检索当前已发布、有效且有权限的文档切片</p>
         </div>
-        <el-tag type="info" effect="plain">{{
-          sparse ? '无模型调用' : '使用 Embedding'
-        }}</el-tag>
+        <el-tag type="info" effect="plain">{{ sparse ? '无模型调用' : '使用 Embedding' }}</el-tag>
       </div>
       <div class="kb-retrieval-controls">
         <el-form label-position="top" @submit.prevent>
@@ -490,9 +499,19 @@ onUnmounted(() => {
         :image-size="64"
       />
       <div v-if="searchResults?.items.length" class="kb-results">
-        <el-card v-for="hit in searchResults.items" :key="hit.chunkId" class="kb-hit" shadow="never">
+        <el-card
+          v-for="hit in searchResults.items"
+          :key="hit.chunkId"
+          class="kb-hit"
+          shadow="never"
+        >
           <div class="kb-section-title">
-            <el-button text type="primary" class="incident-link" @click="emit('selectDocument', hit.docId)">
+            <el-button
+              text
+              type="primary"
+              class="incident-link"
+              @click="emit('selectDocument', hit.docId)"
+            >
               {{ hit.title }}
             </el-button>
             <el-tag type="info" effect="plain">V{{ hit.versionNo }}</el-tag>
@@ -530,7 +549,6 @@ onUnmounted(() => {
       <el-form label-position="top" @submit.prevent="upload">
         <header class="kb-section-title">
           <div>
-            <span class="eyebrow">DOCUMENT INGESTION</span>
             <h2 id="upload-title">{{ updating ? '上传文档新版本' : '上传知识文档' }}</h2>
           </div>
           <el-button
@@ -656,7 +674,7 @@ onUnmounted(() => {
   display: grid;
   gap: 7px;
   font-size: 12px;
-  color: #425773;
+  color: var(--ui-text);
   margin-bottom: 12px;
 }
 .kb-file input {
@@ -667,7 +685,7 @@ onUnmounted(() => {
 .cell-subline {
   display: block;
   font-size: 12px;
-  color: #63748a;
+  color: var(--ui-muted);
 }
 .kb-heading-actions {
   display: flex;

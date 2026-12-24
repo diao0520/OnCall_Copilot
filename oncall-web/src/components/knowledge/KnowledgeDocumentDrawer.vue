@@ -255,7 +255,6 @@ onUnmounted(() => {
     <div class="drawer-shell">
       <header class="drawer-header">
         <div>
-          <span class="eyebrow">DOCUMENT & PROVENANCE</span>
           <h2 id="knowledge-detail-title">知识文档详情</h2>
         </div>
         <button class="close-button" aria-label="关闭文档详情" @click="emit('close')">×</button>

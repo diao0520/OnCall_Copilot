@@ -1,48 +1,74 @@
 :root {
-  font-family:
-    'DM Sans',
-    'Noto Sans SC',
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
-  color: #243049;
-  background: #f5f7fb;
+  color-scheme: light;
+  --ui-ink: #242a32;
+  --ui-text: #3d4652;
+  --ui-muted: #5f6976;
+  --ui-placeholder: #68727f;
+  --ui-brand: #1d64ae;
+  --ui-brand-hover: #184d88;
+  --ui-brand-soft: #eaf3fc;
+  --ui-brand-border: #a4c5e8;
+  --ui-button: #246ab5;
+  --ui-button-hover: #1c599c;
+  --ui-on-button: #fff;
+  --ui-border: #d4d9e1;
+  --ui-line: #e6e9ef;
+  --ui-canvas: #f5f7fa;
+  --ui-surface: #fff;
+  --ui-overlay: #fff;
+  --ui-fill: #f5f7fa;
+  --ui-hover: #eef2f7;
+  --ui-success: #226b46;
+  --ui-success-soft: #edf7f0;
+  --ui-warning: #8c4a12;
+  --ui-warning-soft: #fdf3e6;
+  --ui-danger: #aa333a;
+  --ui-danger-soft: #fceef0;
+  --ui-scrim: #11182766;
+  --ui-radius: 6px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  color: var(--ui-text);
+  background: var(--ui-canvas);
   font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  font-weight: 400;
   font-size: 14px;
 }
-* {
-  box-sizing: border-box;
+
+html.dark {
+  color-scheme: dark;
+  --ui-ink: #ebedf0;
+  --ui-text: #d0d5dd;
+  --ui-muted: #a5aebd;
+  --ui-placeholder: #9ca6b6;
+  --ui-brand: #80baff;
+  --ui-brand-hover: #a7ceff;
+  --ui-brand-soft: #1d3047;
+  --ui-brand-border: #405f82;
+  --ui-button: #2a68a9;
+  --ui-button-hover: #316fb0;
+  --ui-border: #414855;
+  --ui-line: #303641;
+  --ui-canvas: #16181d;
+  --ui-surface: #1f232b;
+  --ui-overlay: #272c36;
+  --ui-fill: #252a33;
+  --ui-hover: #2b313d;
+  --ui-success: #8ed7aa;
+  --ui-success-soft: #20382e;
+  --ui-warning: #f2be7d;
+  --ui-warning-soft: #3a2d22;
+  --ui-danger: #ffa1a5;
+  --ui-danger-soft: #3d272e;
+  --ui-scrim: #0009;
 }
-body {
-  margin: 0;
-}
-/* 原生控件的重置一律加 :not([class*='el-'])：Element Plus 渲染的
-   `<button class="el-button">`、`<input class="el-input__inner">` 也是这些标签，
-   不加限定就会把下面的 cursor / opacity / transition 套到组件内部，
-   覆盖掉组件自己的禁用态与过渡效果。 */
-button:not([class*='el-']),
-input:not([class*='el-']),
-select:not([class*='el-']),
-textarea:not([class*='el-']) {
-  font: inherit;
-}
-button:not([class*='el-']),
-a,
-input:not([class*='el-']),
-select:not([class*='el-']),
-textarea:not([class*='el-']) {
-  -webkit-tap-highlight-color: transparent;
-}
-button:not([class*='el-']) {
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+
+:where(button, input, select, textarea):not([class*='el-']) { font: inherit; }
+
+:where(button:not([class*='el-'])) {
   cursor: pointer;
   color: inherit;
-  transition:
-    background 0.15s,
-    box-shadow 0.15s;
 }
 button:not([class*='el-']):disabled {
   cursor: not-allowed;
@@ -50,141 +76,71 @@ button:not([class*='el-']):disabled {
 }
 button:focus-visible,
 a:focus-visible {
-  outline: 3px solid #95b7fa;
-  outline-offset: 3px;
+  outline: 2px solid var(--ui-brand);
+  outline-offset: 2px;
 }
-h1,
-h2,
-h3,
-p {
-  margin: 0;
-}
-/* 只作用于原生表单控件：Element Plus 会渲染出自己的 <input class="el-input__inner">，
-   不加 :not 排除的话这里画的边框会和 .el-input__wrapper 的边框叠成双框。 */
-input:not([class*='el-']),
+h1, h2, h3, p { margin: 0; }
+
+/* 原生输入框不覆盖 Element Plus 生成的内部控件。 */
+input:not([class*='el-'], [type='checkbox'], [type='radio']),
 select:not([class*='el-']),
 textarea:not([class*='el-']) {
   width: 100%;
-  border: 1px solid #dce2ec;
-  border-radius: 7px;
-  background: #fff;
-  color: #243049;
-  outline: none;
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
 }
-input:not([class*='el-']),
+input:not([class*='el-'], [type='checkbox'], [type='radio']),
 select:not([class*='el-']) {
-  height: 40px;
-  padding: 0 12px;
+  min-height: 32px;
+  padding: 0 10px;
 }
 textarea:not([class*='el-']) {
-  padding: 10px 12px;
+  padding: 8px 10px;
   resize: vertical;
 }
-input:not([class*='el-']):focus,
-select:not([class*='el-']):focus,
-textarea:not([class*='el-']):focus {
-  border-color: #4174d8;
-  box-shadow: 0 0 0 3px #e9effd;
+input:not([class*='el-']):focus-visible,
+select:not([class*='el-']):focus-visible,
+textarea:not([class*='el-']):focus-visible {
+  outline: 1px solid var(--ui-brand);
+  outline-offset: 1px;
 }
 input:not([class*='el-'])::placeholder,
-textarea:not([class*='el-'])::placeholder {
-  color: #9aa4b3;
-}
-.primary,
-.secondary {
-  min-height: 39px;
-  border-radius: 7px;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 9px 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-.primary {
-  background: #3468d4;
-  border: 1px solid #3468d4;
-  color: #fff;
-  box-shadow: 0 2px 3px #3468d418;
-}
-.primary:hover:not(:disabled) {
-  background: #2857b8;
-}
-.secondary {
-  background: #fff;
-  border: 1px solid #dae1ec;
-  box-shadow: 0 1px 2px #1b2c4705;
-}
-.secondary:hover:not(:disabled) {
-  background: #f5f8ff;
-  border-color: #adbedc;
-}
-.text-button {
+textarea:not([class*='el-'])::placeholder { color: var(--ui-placeholder); }
+
+.icon-button {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
   border: 0;
-  background: transparent;
-  color: #426dbb;
-  font-size: 12px;
-  padding: 5px 7px;
   border-radius: 4px;
+  background: transparent;
 }
-.text-button:hover {
-  background: #edf2fb;
+.icon-button:hover {
+  color: var(--ui-brand);
+  background: var(--ui-hover);
 }
-.eyebrow {
-  font-size: 10px;
-  letter-spacing: 2px;
-  font-weight: 700;
-  color: #788ba8;
-}
-.muted {
-  color: #8792a5;
-  line-height: 1.8;
-}
+.icon-button svg { width: 17px; height: 17px; }
+
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-.brand strong {
-  font-size: 17px;
-  letter-spacing: -0.6px;
-  font-weight: 700;
-  color: #f7faff;
+  gap: 9px;
+  color: var(--ui-ink);
   white-space: nowrap;
 }
-.brand strong > span {
-  font-weight: 400;
-  color: #adbbd2;
-  margin-left: 3px;
-}
+.brand strong { font-size: 16px; font-weight: 650; }
 .brand-mark {
-  width: 31px;
-  height: 33px;
-  border-radius: 9px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 24px;
-  line-height: 1;
-  color: #fff;
-  background: #437cec;
-  position: relative;
-  font-weight: 500;
+  flex: none;
+  display: block;
+  width: 28px;
+  height: 28px;
 }
-.brand-mark > span {
-  position: absolute;
-  right: 4px;
-  bottom: 5px;
-  background: #73d8b4;
-  width: 6px;
-  height: 6px;
-  border-radius: 2px;
-  box-shadow: 0 0 0 2px #437cec;
-}
+.muted { color: var(--ui-muted); line-height: 1.65; }
 .sr-only {
   position: absolute;
   width: 1px;
@@ -195,14 +151,6 @@ textarea:not([class*='el-'])::placeholder {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-.spinning {
-  animation: spin 1.1s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   * {

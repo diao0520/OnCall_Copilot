@@ -526,7 +526,7 @@ onUnmounted(() => {
 .recovery-panel {
   margin-top: 20px;
   padding-top: 18px;
-  border-top: 1px solid #dce5ef;
+  border-top: 1px solid var(--ui-line);
   overflow-wrap: anywhere;
 }
 header,
@@ -547,7 +547,7 @@ h5 {
 }
 .muted,
 small {
-  color: #63748a;
+  color: var(--ui-muted);
   font-size: 12px;
   line-height: 1.8;
 }
@@ -561,9 +561,9 @@ small {
   display: grid;
   gap: 12px;
   padding: 14px;
-  border: 1px solid #dce5ef;
+  border: 1px solid var(--ui-line);
   border-radius: 8px;
-  background: #f5f8fc;
+  background: var(--ui-fill);
   margin: 16px 0;
 }
 .grid {
@@ -577,10 +577,10 @@ textarea {
   width: 100%;
   box-sizing: border-box;
   padding: 9px;
-  border: 1px solid #cdd9e6;
+  border: 1px solid var(--ui-border);
   border-radius: 6px;
-  background: white;
-  color: #17334f;
+  background: var(--ui-surface);
+  color: var(--ui-text);
   font: inherit;
 }
 .check-label {
@@ -600,8 +600,8 @@ textarea {
   height: auto;
   white-space: normal;
   padding: 12px;
-  background: white;
-  border: 1px solid #dce5ef;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
   border-radius: 8px;
   margin: 8px 0;
 }

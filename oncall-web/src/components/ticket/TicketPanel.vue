@@ -807,7 +807,7 @@ h5 {
   margin: 10px 0;
 }
 .muted {
-  color: #63748a;
+  color: var(--ui-muted);
   font-size: 12px;
   line-height: 1.8;
 }
@@ -815,8 +815,8 @@ h5 {
   display: grid;
   gap: 12px;
   padding: 16px;
-  background: #f5f8fc;
-  border: 1px solid #dce5ef;
+  background: var(--ui-fill);
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
   margin: 16px 0;
 }
@@ -824,7 +824,7 @@ h5 {
   display: grid;
   gap: 6px;
   font-size: 12px;
-  color: #40536a;
+  color: var(--ui-text);
 }
 .ticket-grid {
   display: grid;
@@ -844,9 +844,9 @@ h5 {
   width: 100%;
   height: auto;
   box-sizing: border-box;
-  border: 1px solid #dce5ef;
+  border: 1px solid var(--ui-border);
   border-radius: 7px;
-  background: white;
+  background: var(--ui-surface);
   padding: 12px;
   margin: 8px 0;
   overflow-wrap: anywhere;
@@ -863,10 +863,10 @@ h5 {
 }
 .record-button :deep(span > span) {
   font-size: 11px;
-  color: #63748a;
+  color: var(--ui-muted);
 }
 .ticket-detail {
-  border-top: 1px solid #dce5ef;
+  border-top: 1px solid var(--ui-line);
   margin-top: 20px;
   padding-top: 15px;
   font-size: 13px;
@@ -883,7 +883,7 @@ h5 {
   margin: 6px 0;
 }
 .ticket-history small {
-  color: #63748a;
+  color: var(--ui-muted);
 }
 @media (max-width: 600px) {
   .ticket-grid {

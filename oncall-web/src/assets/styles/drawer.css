@@ -1,274 +1,112 @@
 .incident-dialog {
+  --drawer-padding: clamp(14px, 4vw, 22px);
   border: 0;
-  box-shadow: -14px 0 50px #152a491a;
-  background: transparent;
+  border-inline-start: 1px solid var(--ui-line);
+  background: var(--ui-surface);
   inset: 0 0 0 auto;
   margin: 0;
   max-height: 100vh;
   height: 100vh;
-  width: min(680px, 100vw);
+  max-height: 100dvh;
+  height: 100dvh;
+  width: min(720px, 100vw);
   max-width: 100vw;
   padding: 0;
-  color: #2f405a;
+  color: var(--ui-text);
 }
-.incident-dialog::backdrop {
-  background: #10213b62;
-  backdrop-filter: blur(2px);
-}
-.drawer-shell {
-  background: #fff;
-  min-height: 100vh;
-}
+.incident-dialog::backdrop { background: var(--ui-scrim); }
+.drawer-shell { min-height: 100%; background: var(--ui-surface); }
 .drawer-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 25px 30px 23px;
-  border-bottom: 1px solid #e8edf4;
-  background: #fcfdff;
-}
-.drawer-header h2 {
-  font-size: 18px;
-  letter-spacing: -0.5px;
-  margin-top: 7px;
-  font-weight: 600;
-}
-.close-button {
-  border: 1px solid #e1e7f0;
-  background: #fff;
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  font-size: 22px;
-  font-weight: 400;
-  color: #8b9bb2;
-}
-.close-button:hover {
-  background: #edf2fb;
-}
-.drawer-message {
-  margin: 20px 30px 0;
-}
-.detail-overview {
-  padding: 26px 30px;
-}
-.detail-badges {
-  display: flex;
-  align-items: center;
   gap: 8px;
+  padding: 8px var(--drawer-padding);
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-surface);
 }
-.detail-overview h3 {
+.drawer-header h2 { font-size: 16px; font-weight: 600; color: var(--ui-ink); }
+.incident-dialog:has(.incident-drawer-header) { scroll-padding-top: 56px; }
+.drawer-header.incident-drawer-header { position: sticky; z-index: 2; top: 0; }
+.close-button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ui-muted);
   font-size: 21px;
-  font-weight: 500;
-  line-height: 1.6;
-  margin-top: 15px;
-  overflow-wrap: anywhere;
 }
-.detail-id {
-  font-size: 10px;
-  color: #a5afbf;
-  margin-top: 7px;
-  overflow-wrap: anywhere;
-}
-.detail-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 22px 26px;
-  margin: 27px 0 0;
-}
-.detail-grid dt {
-  font-size: 10px;
-  color: #9ba7b9;
-  margin-bottom: 7px;
-}
-.detail-grid dd {
-  font-size: 12px;
-  color: #5e718b;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.action-panel {
-  background: #f7f9fd;
-  border: 1px solid #e4eaf3;
-  border-radius: 8px;
-  margin: 0 30px 28px;
-  padding: 18px;
-}
-.action-panel h3 {
-  font-size: 12px;
+.close-button:hover { background: var(--ui-hover); color: var(--ui-ink); }
+.drawer-message { margin: 12px var(--drawer-padding) 0; }
+.detail-overview { padding: 16px var(--drawer-padding); }
+.detail-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.detail-overview h3 {
+  color: var(--ui-ink);
+  font-size: 18px;
+  line-height: 1.4;
   font-weight: 600;
-  color: #597599;
-  margin-bottom: 15px;
+  overflow-wrap: anywhere;
 }
-/* 只作用于底部的按钮行；el-form-item 也是 .action-panel 的直接子 div，
-   若用裸 `> div` 选择器会把标签和输入框排成一行。 */
-.action-panel > .action-footer {
-  margin-top: 13px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.detail-id { color: var(--ui-muted); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+.incident-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 12px 0 0;
+  border: 1px solid var(--ui-line);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--ui-line);
 }
-.action-panel small {
-  font-size: 10px;
-  color: #a1adbd;
-}
-.action-panel .primary {
-  font-size: 11px;
-  min-height: 33px;
-  padding: 7px 12px;
-}
+.incident-facts > div { background: var(--ui-fill); padding: 7px 9px; }
+.incident-facts dt { color: var(--ui-muted); font-size: 12px; margin-bottom: 3px; }
+.incident-facts dd { margin: 0; color: var(--ui-ink); font-size: 13px; overflow-wrap: anywhere; }
+.action-panel,
 .detail-notice {
-  margin: 0 30px 25px;
-  border: 1px solid #dfe8f6;
-  background: #f6f9fe;
-  border-radius: 7px;
-  padding: 15px;
-  font-size: 11px;
-  color: #8b9db7;
-  line-height: 1.8;
+  margin: 0 var(--drawer-padding) 12px;
+  padding: 10px 12px;
+  background: var(--ui-fill);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
 }
-.detail-history {
-  border-top: 1px solid #e8edf4;
-}
+.action-panel h3 { color: var(--ui-ink); font-size: 14px; font-weight: 600; }
+.action-panel small,
+.detail-notice { color: var(--ui-muted); font-size: 12px; }
+.detail-notice { line-height: 1.6; }
+.detail-history { border-top: 1px solid var(--ui-line); }
+.detail-history-heading,
 .detail-tabs {
-  padding: 0 30px;
   display: flex;
   align-items: center;
-  gap: 23px;
-  border-bottom: 1px solid #e8edf4;
-  /* 9 个页签在窄抽屉里放不下，允许横向滚动而不是被裁掉。 */
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 4px 8px;
+  padding-inline: var(--drawer-padding);
 }
-.detail-tabs::-webkit-scrollbar {
-  display: none;
+.detail-history-heading { justify-content: space-between; padding-top: 4px; color: var(--ui-ink); }
+.detail-history-heading h3 { font-size: 14px; font-weight: 600; }
+.detail-tabs {
+  flex-wrap: wrap;
+  padding-block: 2px 0;
+  border-bottom: 1px solid var(--ui-line);
 }
-.detail-tabs > button:not(.text-button) {
+.detail-tabs > button {
+  min-height: 32px;
+  padding: 3px 5px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  padding: 18px 0 15px;
-  font-size: 12px;
-  color: #8d9ab0;
-  flex: none;
+  color: var(--ui-muted);
+  font-size: 13px;
 }
-.detail-tabs > button.active {
-  border-color: #5482d9;
-  color: #4777cc;
-}
-.detail-tabs > button > span {
-  font-size: 9px;
-  margin-left: 5px;
-  opacity: 0.7;
-}
-.detail-tabs > .text-button {
-  margin-left: auto;
-  font-size: 10px;
-}
-.timeline {
-  list-style: none;
-  margin: 0;
-  padding: 27px 30px 35px;
-}
-.timeline > li {
-  display: flex;
-  gap: 15px;
-  position: relative;
-  padding: 0 0 25px;
-}
-.timeline > li:before {
-  position: absolute;
-  content: '';
-  top: 10px;
-  bottom: 0;
-  left: 5px;
-  width: 1px;
-  background: #e1e8f2;
-}
-.timeline > li:last-child:before {
-  display: none;
-}
-.timeline-point {
-  width: 11px;
-  height: 11px;
-  flex-shrink: 0;
-  border: 3px solid #e4edfd;
-  background: #7097d9;
-  border-radius: 50%;
-  margin-top: 2px;
-  z-index: 1;
-}
-.timeline > li > div {
-  flex: 1;
-  min-width: 0;
-}
-.timeline-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-.timeline-meta strong {
-  font-size: 10px;
-  color: #758ba9;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.timeline-meta time {
-  font-size: 9px;
-  color: #a6b1c2;
-  flex-shrink: 0;
-}
-.timeline p {
-  font-size: 12px;
-  color: #5c708c;
-  line-height: 1.9;
-  margin-top: 8px;
-  overflow-wrap: anywhere;
-}
-.timeline small {
-  font-size: 10px;
-  color: #aab5c5;
-  display: block;
-  margin-top: 6px;
-}
-.detail-empty {
-  font-size: 12px;
-  color: #a4b0c0;
-  padding: 35px 30px;
-  text-align: center;
-}
-.alert-list {
-  padding: 10px 30px 30px;
-}
-.alert-list article {
-  padding: 18px 0;
-  border-bottom: 1px solid #edf1f6;
-}
-.alert-list article > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.alert-list strong {
-  font-size: 12px;
-  font-weight: 500;
-  color: #5a6f8e;
-  overflow-wrap: anywhere;
-}
-.alert-list p {
-  font-size: 11px;
-  color: #889bb5;
-  margin-top: 9px;
-  overflow-wrap: anywhere;
-}
-.alert-list p > span {
-  color: #acb7c6;
-}
-.alert-list small {
-  font-size: 10px;
-  color: #acb7c6;
-  display: block;
-  margin-top: 7px;
-}
+.detail-tabs > button:hover,
+.detail-tabs > button[aria-pressed='true'] { color: var(--ui-brand); }
+.detail-tabs > button[aria-pressed='true'] { border-bottom-color: currentColor; font-weight: 600; }
+.detail-tabs > button > span { margin-inline-start: 3px; font-size: 11px; }
+.timeline { margin: 0; padding: 16px var(--drawer-padding); }
+.timeline p, .alert-list p { margin-top: 4px; color: var(--ui-text); line-height: 1.6; overflow-wrap: anywhere; }
+.timeline small, .alert-list small { display: block; margin-top: 4px; font-size: 12px; color: var(--ui-muted); }
+.alert-list { padding: 12px var(--drawer-padding); }
+.alert-list strong { color: var(--ui-ink); overflow-wrap: anywhere; }
+.alert-list p > span { color: var(--ui-muted); }

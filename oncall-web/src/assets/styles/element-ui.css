@@ -1,104 +1,89 @@
-/* Element Plus 样式适配层。
- *
- * 组织方式对齐若依 RuoYi-Vue3 的 `assets/styles/element-ui.scss`：所有对组件的
- * 调整集中在这一个文件里，组件自身的 <style scoped> 只写自己的布局，不出现
- * `:deep(.el-*)`。
- *
- * 三条纪律：
- * 1. 主题色走官方 CSS 变量（`--el-color-primary` 及色阶），不逐组件改颜色；
- * 2. 只处理"默认值与本项目布局冲突"和"组件自身渲染缺陷"两类问题；
- * 3. 字号、圆角、阴影、内边距一律沿用 Element Plus 默认值，不在这里重画。
- */
-
-/* ---------------------------------------------------------------------------
- * 1. 主题色
- *
- * Element Plus 的默认主色是 #409eff，本项目品牌色是 #3468d4。这里按官方
- * 主题机制替换主色及其色阶，`el-button`、`el-link`、`el-pagination`、
- * `el-checkbox` 等所有取主色的组件会一起跟随，无需逐个覆盖。
- * 色阶由官方 mix 规则推导：light-N = mix(#fff, primary, N%)、dark-2 = mix(#000, primary, 20%)。
- * ------------------------------------------------------------------------- */
-:root {
-  --el-color-primary: #3468d4;
-  --el-color-primary-light-3: #7195e1;
-  --el-color-primary-light-5: #9ab4ea;
-  --el-color-primary-light-7: #c2d2f2;
-  --el-color-primary-light-8: #d6e1f6;
-  --el-color-primary-light-9: #ebf0fb;
-  --el-color-primary-dark-2: #2a53aa;
+/* 保留 Element Plus 的 32px / 24px 按钮规格及 4px 默认圆角。
+   主题变量应用到 html，挂到 body 的下拉、弹窗、消息也能继承。 */
+:root,
+html.dark {
+  --el-color-primary: var(--ui-brand);
+  --el-color-primary-light-3: var(--ui-brand-hover);
+  --el-color-primary-light-5: color-mix(in srgb, var(--ui-brand) 55%, var(--ui-surface));
+  --el-color-primary-light-7: color-mix(in srgb, var(--ui-brand) 35%, var(--ui-surface));
+  --el-color-primary-light-8: var(--ui-brand-border);
+  --el-color-primary-light-9: var(--ui-brand-soft);
+  --el-color-primary-dark-2: var(--ui-brand-hover);
+  --el-bg-color: var(--ui-surface);
+  --el-bg-color-page: var(--ui-canvas);
+  --el-bg-color-overlay: var(--ui-overlay);
+  --el-text-color-primary: var(--ui-ink);
+  --el-text-color-regular: var(--ui-text);
+  --el-text-color-secondary: var(--ui-muted);
+  --el-text-color-placeholder: var(--ui-placeholder);
+  --el-border-color: var(--ui-border);
+  --el-border-color-light: var(--ui-line);
+  --el-border-color-lighter: var(--ui-line);
+  --el-border-color-extra-light: var(--ui-line);
+  --el-fill-color: var(--ui-hover);
+  --el-fill-color-light: var(--ui-fill);
+  --el-fill-color-lighter: var(--ui-fill);
+  --el-fill-color-blank: var(--ui-surface);
 }
 
-/* ---------------------------------------------------------------------------
- * 2. 表单控件宽度
- *
- * Element Plus 给 `el-select`(128px)、`el-input-number`(150px)、
- * `el-date-editor`(220px) 都设了固定宽度。本项目所有表单都是栅格或弹性布局，
- * 固定宽度会溢出或留白，这里统一交给外层容器决定宽度。
- * ------------------------------------------------------------------------- */
-.el-form-item .el-select,
-.el-form-item .el-date-editor,
-.el-form-item .el-input-number {
-  width: 100%;
+/* 主按钮底色与文字链接分开：暗色中的浅蓝链接不会变成低对比的白字按钮。 */
+.el-button--primary:not(.is-plain, .is-text, .is-link) {
+  --el-button-text-color: var(--ui-on-button);
+  --el-button-bg-color: var(--ui-button);
+  --el-button-border-color: var(--ui-button);
+  --el-button-hover-text-color: var(--ui-on-button);
+  --el-button-hover-bg-color: var(--ui-button-hover);
+  --el-button-hover-border-color: var(--ui-button-hover);
+  --el-button-active-bg-color: var(--ui-button-hover);
+  --el-button-active-border-color: var(--ui-button-hover);
+  --el-button-disabled-text-color: var(--ui-muted);
+  --el-button-disabled-bg-color: var(--ui-fill);
+  --el-button-disabled-border-color: var(--ui-line);
 }
 
-/* `el-select` 自带 `margin-right: 8px`，在栅格布局里会让控件右移、对不齐。 */
-.el-form-item .el-select {
-  margin-right: 0;
-}
-
-/* ---------------------------------------------------------------------------
- * 3. 紧凑容器内的表单项
- *
- * 下面这些容器本身已经用 `gap` 控制行距，组件默认的 18px 下边距会叠成双倍
- * 间距。`.filters` / `.ops-filters` / `.recovery-form` / `.ticket-form` 都是
- * 页面上真实存在的容器类名。
- * ------------------------------------------------------------------------- */
-.filters .el-form-item,
-.ops-filters .el-form-item,
-.recovery-form .el-form-item,
-.ticket-form .el-form-item {
+.el-form-item :is(.el-select, .el-date-editor, .el-input-number) { width: 100%; }
+.el-form-item .el-select { margin-right: 0; }
+:is(.filters, .ops-filters, .recovery-form, .ticket-form, .action-panel) .el-form-item {
   margin-bottom: 0;
 }
+.filters .el-form-item { min-width: 120px; }
+.ops-filters .el-form-item { min-width: 180px; }
+:is(.kb-filters, .kb-search-form, .kb-upload-grid) .el-form-item { margin-bottom: 8px; }
+.filters .mine .el-form-item__content { min-height: 32px; }
+.incident-filters .el-form-item { min-width: 0; }
+.incident-filters .el-form-item__label { margin-bottom: 4px; }
+.incident-filter-actions .el-button + .el-button { margin-left: 0; }
 
-/* 筛选条里每个表单项的最小宽度：`.filters` 用于事件列表与工单列表，
- * `.ops-filters` 用于运营看板。 */
-.filters .el-form-item {
-  min-width: 152px;
+.el-table {
+  --el-table-header-bg-color: var(--ui-fill);
+  --el-table-header-text-color: var(--ui-text);
+  --el-table-row-hover-bg-color: var(--ui-hover);
+  --el-table-striped-row-bg-color: var(--ui-fill);
 }
-
-.ops-filters .el-form-item {
-  min-width: 180px;
-}
-
-/* 知识库的筛选、检索与上传表单都是紧凑栅格，行距用 12px 而不是默认 18px。 */
-.kb-filters .el-form-item,
-.kb-search-form .el-form-item,
-.kb-upload-grid .el-form-item {
-  margin-bottom: 12px;
-}
-
-/* 工单列表的"仅我的"只有一个复选框，撑到与左侧输入框同高才能对齐。 */
-.filters .mine .el-form-item__content {
-  min-height: 37px;
-}
-
-/* ---------------------------------------------------------------------------
- * 4. 组件渲染缺陷修复
- * ------------------------------------------------------------------------- */
-
-/* `el-descriptions` 默认 `table-layout: auto` + 单元格 `white-space: nowrap`，
- * 诊断编排面板的长标签会把面板撑出横向滚动条。 */
-.graph-summary .el-descriptions__table {
-  table-layout: fixed;
-  width: 100%;
-}
-
-.graph-summary .el-descriptions__cell {
-  overflow-wrap: anywhere;
+.incident-results .incident-title-button {
+  height: auto;
+  max-width: 100%;
+  padding: 1px 0;
+  text-align: start;
   white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  line-height: 1.45;
 }
+.incident-results .incident-actions-cell .cell { padding-inline: 4px; }
+.incident-results .incident-open-button { width: 28px; padding-inline: 0; }
+.graph-summary .el-descriptions__table { table-layout: fixed; width: 100%; }
+.graph-summary .el-descriptions__cell { overflow-wrap: anywhere; white-space: normal; }
 
-/* 登录卡片行距收紧到 16px。 */
-.login-card .el-form-item {
-  margin-bottom: 16px;
-}
+.el-tag.el-tag--light.el-tag--warning,
+.el-tag.el-tag--plain.el-tag--warning { --el-tag-text-color: var(--ui-warning); }
+.el-tag.el-tag--light.el-tag--danger,
+.el-tag.el-tag--plain.el-tag--danger { --el-tag-text-color: var(--ui-danger); }
+.el-tag.el-tag--light.el-tag--info,
+.el-tag.el-tag--plain.el-tag--info { --el-tag-text-color: var(--ui-muted); }
+.el-tag.el-tag--light.el-tag--success,
+.el-tag.el-tag--plain.el-tag--success { --el-tag-text-color: var(--ui-success); }
+.el-alert--warning.is-light { color: var(--ui-warning); background: var(--ui-warning-soft); }
+.el-alert--error.is-light { color: var(--ui-danger); background: var(--ui-danger-soft); }
+.el-alert--success.is-light { color: var(--ui-success); background: var(--ui-success-soft); }
+.el-alert--info.is-light { color: var(--ui-text); background: var(--ui-fill); }

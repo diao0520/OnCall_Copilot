@@ -161,7 +161,8 @@ test('工具来源明确标注，失败不冒充成功，403清空工具与诊�
     else if (path.endsWith('/diagnosis-preview')) data = snapshot
     else if (path.endsWith('/diagnoses')) data = [session]
     else if (path.endsWith('/diagnoses/' + session.sessionId)) data = session
-    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/incidents/' + incident.incidentId)) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })
@@ -234,7 +235,8 @@ test('管理员保存固定目标带版本且不触发诊断工具调用', async
       expect(req.method()).toBe('GET')
       data = [session]
     } else if (path.endsWith('/diagnoses/' + session.sessionId)) data = session
-    else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+    else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+      data = { items: [], total: 0, page: 1, size: 20 }
     else if (path.endsWith('/incidents/' + incident.incidentId)) data = incident
     else data = { items: [incident], total: 1, page: 1, size: 20 }
     await route.fulfill({ json: { code: 'OK', data } })

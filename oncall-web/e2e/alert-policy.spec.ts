@@ -46,10 +46,13 @@ async function setup(page: Page, admin = true) {
     ) {
       expect(admin).toBe(true)
       data = []
+    } else if (path.endsWith('/admin/sources')) {
+      data = []
     } else {
       const incident = [dependent, primary].find((row) => path.endsWith('/' + row.incidentId))
       if (incident) data = incident
-      else if (path.endsWith('/timeline') || path.endsWith('/alerts')) data = []
+      else if (path.endsWith('/timeline') || path.endsWith('/alerts'))
+        data = { items: [], total: 0, page: 1, size: 20 }
       else throw new Error('未配置的测试请求 ' + path)
     }
     await route.fulfill({ json: { data } })

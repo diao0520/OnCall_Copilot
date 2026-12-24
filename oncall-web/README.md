@@ -59,6 +59,14 @@ src/
 
 测试文件与被测模块同目录，命名 `<module>.test.ts`。新增模块请沿用该分层，不要再把文件平铺到 `src/` 根下。
 
+登录页只导入自己的 Element Plus 控件，工作区控件在首次进入工作区时注册；两者共用全局组件样式与中文配置。事件详情的业务面板按标签加载，活动时间线和关联告警各自请求、重试，切换标签时复用本次打开抽屉期间已加载的数据。
+
+登录页和工作台的右上角可以切换浅色和夜间模式。首次访问跟随系统配色；手动选择后，只将 `light` 或 `dark` 写入浏览器的 `oncall-theme`，不保存登录凭据。共享颜色、边框和焦点样式由 `src/assets/styles/base.css` 定义，Element Plus 的主题适配集中在 `src/assets/styles/element-ui.css`，按钮沿用组件的 32px 默认规格和 24px 紧凑规格。
+
+品牌标志源文件为 [`oncall-copilot.svg`](src/assets/brand/oncall-copilot.svg)。登录页、工作台侧栏和浏览器标签页共用同一图形；产品名由页面文本呈现，无需为不同配色另备图片。
+
+事件列表在 760px 及以下使用卡片，筛选默认收起，展开后仍使用同一组筛选字段、URL 和分页状态。事件详情面板入口自动换行，窄屏也可直接看到全部入口。
+
 ## 本地启动
 
 在该目录执行：
@@ -86,7 +94,7 @@ npm run dev
 | --- | --- | --- |
 | UI-01 登录与工作空间 | / | 登录、退出及业务管理中的当前身份和权限范围。 |
 | UI-02 概览 | /#/dashboard | 按服务、环境和时间显示已授权的 Incident 总数、处置中和已关闭，并可跳到对应事件。按相同范围显示 SEV1/2 活跃数、未认领及最久等待时间，并链接我的工单。依赖健康仍需汇总接口。 |
-| UI-03 事件列表 | /#/incidents?service=orders&environment=prod | 当前三个过滤维度及分页支持 URL；PRD 其余字段和筛选尚未齐备。 |
+| UI-03 事件列表 | /#/incidents?service=orders&environment=prod | 九个筛选维度（状态、环境、服务、严重级别、责任人、未认领、来源、起止时间）及分页写入 URL；详情列表字段含 `IncidentView` 19 字段。剩余：列表导出与总数权限过滤的验收证据待补。 |
 | UI-04 事件详情 | /#/incidents/{incidentId} | 详情支持 alerts、timeline、business、trace、relations、silences 标签；恢复验证在工单标签里。 |
 | UI-05 AI 诊断 | /#/incidents/{incidentId}/diagnosis | 当前与历史诊断、进度和报告。 |
 | UI-06 证据详情 | /#/incidents/{incidentId}/evidence | 复用现有诊断历史与工具证据读取路径，支持查看会话证据。 |

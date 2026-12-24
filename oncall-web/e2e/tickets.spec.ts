@@ -128,7 +128,9 @@ async function setup(page: Page, user = 'admin', expired = false) {
                 ? incident
                 : path === '/api/v1/incidents'
                   ? { items: [incident], total: 1, page: 1, size: 20 }
-                  : []
+                  : path.endsWith('/timeline') || path.endsWith('/alerts')
+                    ? { items: [], total: 0, page: 1, size: 20 }
+                    : []
     return route.fulfill({ json: { code: 'OK', data } })
   })
   await mockSession(page)

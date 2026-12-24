@@ -105,12 +105,12 @@ onUnmounted(() => lifetime.abort())
 </template>
 <style scoped>
 .disposition-history {
-  border-top: 1px solid #dce5ef;
+  border-top: 1px solid var(--ui-line);
   padding-top: 12px;
   margin-top: 20px;
 }
 .disposition-history p {
-  color: #63748a;
+  color: var(--ui-muted);
   font-size: 12px;
 }
 .disposition-alert {

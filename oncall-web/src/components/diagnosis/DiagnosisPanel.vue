@@ -857,7 +857,7 @@ function onHistoryChange(id: string): void {
 <style scoped>
 .diagnosis-panel {
   padding: 20px 24px 32px;
-  color: var(--ink, #223047);
+  color: var(--ui-text);
 }
 .diagnosis-header {
   display: flex;
@@ -871,7 +871,7 @@ function onHistoryChange(id: string): void {
 }
 .diagnosis-header p,
 .diagnosis-muted {
-  color: #65748a;
+  color: var(--ui-muted);
   font-size: 12px;
   line-height: 1.7;
 }
@@ -880,7 +880,7 @@ function onHistoryChange(id: string): void {
   margin-top: 18px;
 }
 .diagnosis-preview {
-  background: #f4f8fc;
+  background: var(--ui-fill);
 }
 .diagnosis-preview h4,
 .diagnosis-result h4 {
@@ -901,7 +901,7 @@ function onHistoryChange(id: string): void {
 }
 .diagnosis-actions span,
 .diagnosis-state span {
-  color: #65748a;
+  color: var(--ui-muted);
   font-size: 12px;
 }
 .diagnosis-history {
@@ -914,7 +914,7 @@ function onHistoryChange(id: string): void {
   margin-bottom: 14px;
 }
 .diagnosis-state strong {
-  color: #086e66;
+  color: var(--ui-brand);
 }
 .diagnosis-meta {
   margin-bottom: 14px;
@@ -927,8 +927,8 @@ function onHistoryChange(id: string): void {
   font-size: 13px;
 }
 .diagnosis-cause {
-  border-left: 3px solid #d8b86e;
-  background: #fcfaf4;
+  border-left: 3px solid var(--ui-warning);
+  background: var(--ui-warning-soft);
   margin-bottom: 12px;
 }
 .diagnosis-cause strong,
@@ -948,7 +948,7 @@ function onHistoryChange(id: string): void {
   margin-bottom: 14px;
 }
 .diagnosis-checklist p {
-  color: #65748a;
+  color: var(--ui-muted);
   margin: 5px 0 0;
   font-size: 12px;
 }
@@ -957,7 +957,7 @@ function onHistoryChange(id: string): void {
   list-style: none;
 }
 .diagnosis-sources li {
-  border: 1px solid #e5ebf1;
+  border: 1px solid var(--ui-line);
   padding: 12px;
   border-radius: 8px;
   margin-bottom: 8px;
@@ -976,26 +976,26 @@ function onHistoryChange(id: string): void {
   line-height: 1.8;
 }
 .diagnosis-sources li:target {
-  border-color: #0a8278;
+  border-color: var(--ui-brand);
 }
 .diagnosis-source-link {
-  color: #086e66;
+  color: var(--ui-brand);
   font-size: 12px;
 }
 .diagnosis-quote {
   margin: 8px 0;
   padding-left: 10px;
-  border-left: 2px solid #dce4ec;
+  border-left: 2px solid var(--ui-line);
 }
 .diagnosis-sources span,
 .diagnosis-sources small {
-  color: #65748a;
+  color: var(--ui-muted);
   font-size: 11px;
 }
 .diagnosis-model {
   margin-top: 16px;
   font-size: 12px;
-  color: #65748a;
+  color: var(--ui-muted);
 }
 .diagnosis-model small {
   margin-left: 8px;
@@ -1003,19 +1003,19 @@ function onHistoryChange(id: string): void {
 .diagnosis-feedback {
   margin-top: 18px;
   padding-top: 16px;
-  border-top: 1px solid #e8edf3;
+  border-top: 1px solid var(--ui-line);
   font-size: 12px;
 }
 .diagnosis-correction-result,
 .diagnosis-correction-form {
   margin-top: 14px;
-  background: #f4f8fc;
+  background: var(--ui-fill);
 }
 .diagnosis-correction-form h4 {
   margin-top: 0;
 }
 .diagnosis-correction-error {
-  color: #ae3845;
+  color: var(--ui-danger);
   font-size: 12px;
   margin: 0 0 8px;
 }

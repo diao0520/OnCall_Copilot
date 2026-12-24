@@ -459,7 +459,7 @@ v-if="targetNotice"
 .tool-evidence-panel {
   margin-top: 20px;
   padding-top: 18px;
-  border-top: 1px solid #e4eaf0;
+  border-top: 1px solid var(--ui-line);
 }
 .tools-heading {
   display: flex;
@@ -474,7 +474,7 @@ v-if="targetNotice"
 }
 .tools-heading p,
 .tool-muted {
-  color: #63748a;
+  color: var(--ui-muted);
   font-size: 12px;
   line-height: 1.8;
 }
@@ -503,7 +503,7 @@ v-if="targetNotice"
 .obs-meta {
   display: block;
   font-size: 11px;
-  color: #63748a;
+  color: var(--ui-muted);
   margin-top: 4px;
 }
 .evidence-collapse,

@@ -20,6 +20,15 @@ export interface Incident {
   assigneeId: string | null
   firstOccurredAt: string
   lastObservedAt: string
+  ownerId: string | null
+  ownerTeam: string | null
+  severitySource: string
+  acknowledgedAt: string | null
+  resolvedAt: string | null
+  closedAt: string | null
+  ackDeadline?: string | null
+  escalationLevel?: number
+  lastEscalatedAt?: string | null
 }
 export interface TimelineEntry {
   id: string
@@ -41,6 +50,12 @@ export interface IncidentPage {
   total: number
   page: number
   size: number
+}
+export interface TimelinePage extends Omit<IncidentPage, 'items'> {
+  items: TimelineEntry[]
+}
+export interface AlertPage extends Omit<IncidentPage, 'items'> {
+  items: Alert[]
 }
 export interface IncidentRelation {
   relationId: string
@@ -70,4 +85,10 @@ export interface IncidentFilters {
   status: string
   environment: string
   service: string
+  severity: string
+  assigneeId: string
+  unassigned: boolean
+  source: string
+  from: string
+  to: string
 }

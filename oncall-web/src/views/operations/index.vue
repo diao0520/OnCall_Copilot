@@ -1,11 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useWindowSize } from '@vueuse/core'
-import * as echarts from 'echarts'
+import { useResizeObserver } from '@vueuse/core'
+import { useTheme } from '@/composables/useTheme'
+import { BarChart } from 'echarts/charts'
+import {
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+} from 'echarts/components'
+import * as echarts from 'echarts/core'
+import { CanvasRenderer } from 'echarts/renderers'
 import type { ECharts, EChartsOption } from 'echarts'
 import type { IncidentFilters } from '@/types'
 import { emptyIncidentFilters, routePath } from '@/router'
 import { ApiError, createApi, errorMessage } from '@/api/client'
+
+// 按需注册：整包 `import * as echarts from 'echarts'` 会把全部图表与组件打进来，
+// 这里只用到堆叠柱状图 + 网格/图例/提示框 + Canvas 渲染器。
+echarts.use([BarChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
 interface Stats {
   service: string
@@ -107,48 +119,79 @@ function duration(seconds: number | null) {
 
 /** 服务维度的处置中 / 已关闭对比，只取事件数最多的前 8 个服务，避免横向标签挤成一团。 */
 const chartRef = ref<HTMLDivElement>()
+const { isDark } = useTheme()
 let chart: ECharts | undefined
-const { width: chartWidth } = useWindowSize()
 
-function chartOption(): EChartsOption {
+function chartOption(container: HTMLDivElement): EChartsOption {
   const rows = [...groups.value].sort((a, b) => b.active - a.active).slice(0, 8).reverse()
+  // Canvas 不能直接解析 CSS var()；读取当前主题的计算值。
+  const theme = getComputedStyle(container)
+  const color = (token: string) => theme.getPropertyValue(`--ui-${token}`).trim()
+  const muted = color('muted')
+  const border = color('border')
   return {
     grid: { left: 8, right: 16, top: 8, bottom: 8, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 12 } },
-    xAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef1f6' } }, axisLabel: { fontSize: 11 } },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: color('surface'),
+      borderColor: border,
+      textStyle: { color: color('text') },
+      axisPointer: { type: 'shadow', shadowStyle: { color: color('hover') } },
+    },
+    legend: {
+      top: 0,
+      right: 0,
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { fontSize: 12, color: muted },
+      inactiveColor: muted,
+    },
+    xAxis: {
+      type: 'value',
+      splitLine: { lineStyle: { color: color('line') } },
+      axisLabel: { fontSize: 11, color: muted },
+    },
     yAxis: {
       type: 'category',
       data: rows.map((row) => row.service + ' · ' + row.environment),
       axisTick: { show: false },
-      axisLabel: { fontSize: 11, color: '#5b6b83' },
+      axisLine: { lineStyle: { color: border } },
+      axisLabel: { fontSize: 11, color: muted },
     },
     series: [
-      { name: '处置中', type: 'bar', stack: 'total', data: rows.map((row) => row.active), itemStyle: { color: '#3468d4' } },
-      { name: '已关闭', type: 'bar', stack: 'total', data: rows.map((row) => row.closed), itemStyle: { color: '#c3d5fb' } },
+      {
+        name: '处置中',
+        type: 'bar',
+        stack: 'total',
+        data: rows.map((row) => row.active),
+        itemStyle: { color: color('brand') },
+      },
+      {
+        name: '已关闭',
+        type: 'bar',
+        stack: 'total',
+        data: rows.map((row) => row.closed),
+        itemStyle: { color: color('success') },
+      },
     ],
   }
 }
 
-function renderChart(): void {
-  if (!chartRef.value) return
-  chart ??= echarts.init(chartRef.value)
-  chart.setOption(chartOption(), true)
-}
-
 watch(
-  [groups, chartWidth],
-  () => {
-    if (!groups.value.length) {
-      chart?.dispose()
+  [chartRef, groups, isDark],
+  ([container]) => {
+    if (chart && chart.getDom() !== container) {
+      chart.dispose()
       chart = undefined
-      return
     }
-    renderChart()
+    if (!container || !groups.value.length) return
+    chart ??= echarts.init(container)
+    chart.setOption(chartOption(container))
   },
   // 图表容器由 v-else 分支渲染，必须等 DOM 更新后再 init，否则拿到的是 null。
   { flush: 'post' },
 )
+useResizeObserver(chartRef, () => chart?.resize())
 
 onMounted(() => {
   void refresh()
@@ -265,7 +308,7 @@ onUnmounted(() => {
 .ops-chart h2 {
   margin: 0 0 10px;
   font-size: 14px;
-  color: #243049;
+  color: var(--ui-ink);
 }
 .ops-chart__canvas {
   width: 100%;

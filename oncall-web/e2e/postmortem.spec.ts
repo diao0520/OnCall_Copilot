@@ -153,7 +153,7 @@ async function setup(page: Page, user = 'admin', initial = 'IN_REVIEW', author =
               : path.endsWith('/incidents/' + incident.incidentId)
                 ? incident
                 : path.endsWith('/timeline') || path.endsWith('/alerts')
-                  ? []
+                  ? { items: [], total: 0, page: 1, size: 20 }
                   : { items: [incident], total: 1, page: 1, size: 20 }
     return route.fulfill({ json: { code: 'OK', data } })
   })

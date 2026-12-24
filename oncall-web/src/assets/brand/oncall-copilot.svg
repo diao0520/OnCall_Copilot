@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">OnCall Copilot</title>
+  <rect width="32" height="32" rx="6" fill="#235B94"/>
+  <path d="M23.6 10.8a9.15 9.15 0 1 0 0 10.4" fill="none" stroke="#FFF" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M11 16h3.5l2.8-4 3 7 2.2-3H26" fill="none" stroke="#9DEADC" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
